@@ -72,6 +72,7 @@ local C = ffi.C
 require("ffi/koptcontext_h")
 require("ffi/leptonica_h")
 local Blitbuffer = require("ffi/blitbuffer")
+local PanelDetection = require("ffi/paneldetection")
 local leptonica = ffi.loadlib("leptonica", "6")
 local k2pdfopt = ffi.loadlib("k2pdfopt", "2")
 
@@ -81,13 +82,6 @@ local KOPTContext = {
 local KOPTContext_mt = {__index={}}
 
 local __VERSION__ = "1.0.1"
-
--- Panel detection, see detectPanels()
-local THRESHOLD_WHITE_BG = 225  -- light page: pixels darker than this belong to panels
-local THRESHOLD_DARK_BG = 30    -- dark page: pixels darker than this belong to the background
-local MIN_PANEL_RATIO = 10      -- panels span at least 1/10 of the page width and height
-local FULL_PAGE_RATIO = 0.95    -- boxes spanning 95% of the page width and height are the full page
-local MIN_COVERAGE_RATIO = 0.70 -- dark page panels must cover 70% of the page to replace a full page box
 
 local function _gc_ptr(p, destructor)
     return p and ffi.gc(p, destructor)
@@ -417,82 +411,18 @@ function KOPTContext_mt.__index:findPageBlocks()
     end
 end
 
--- Returns the bounding boxes of the panels found in self.src, possibly none.
-local function detectPanels(self)
-    if not self.src.data then
-        return {}
-    end
-    local pixs = bitmap2pix(self.src, 0, 0, self.src.width, self.src.height)
-    local pixg
-    if leptonica.pixGetDepth(pixs) == 32 then
-        pixg = leptonica.pixConvertRGBToGrayFast(pixs)
-    else
-        pixg = leptonica.pixClone(pixs)
-    end
-    pixg = _gc_ptr(pixg, pixDestroy)
+--[[--
+Get the bounding box of the panel at a position of the page, see getAllPanelsFromPage().
 
-    local img_w = leptonica.pixGetWidth(pixs)
-    local img_h = leptonica.pixGetHeight(pixs)
-
-    local function isFullPage(box)
-        return box.w >= img_w * FULL_PAGE_RATIO and box.h >= img_h * FULL_PAGE_RATIO
-    end
-
-    -- pixThresholdToBinary() sets the pixels darker than the threshold to 1,
-    -- and pixConnCompBB() returns the bounding boxes of the groups of 1s.
-    -- On a dark page the background is such a group, so the binary image is
-    -- inverted to get the groups of pixels lighter than the threshold instead.
-    local function findPanels(threshold, invert)
-        local pixb = _gc_ptr(leptonica.pixThresholdToBinary(pixg, threshold), pixDestroy)
-        if invert then
-            leptonica.pixInvert(pixb, pixb)
-        end
-        local boxa = _gc_ptr(leptonica.pixConnCompBB(pixb, 8), boxaDestroy)
-        local panels = {}
-        for box_x, box_y, box_w, box_h in boxaIterBoxGeometries(boxa) do
-            if box_w >= img_w / MIN_PANEL_RATIO and box_h >= img_h / MIN_PANEL_RATIO then
-                table.insert(panels, {
-                    x = box_x,
-                    y = box_y,
-                    w = box_w,
-                    h = box_h,
-                })
-            end
-        end
-        return panels
-    end
-
-    local panels = findPanels(THRESHOLD_WHITE_BG)
-    local full_page = false
-    for _, panel in ipairs(panels) do
-        if isFullPage(panel) then
-            full_page = true
-            break
-        end
-    end
-    if #panels == 0 or full_page then
-        local dark_page_panels = {}
-        local area = 0
-        for _, panel in ipairs(findPanels(THRESHOLD_DARK_BG, true)) do
-            -- here a full page box is the light page background, not a panel
-            if not isFullPage(panel) then
-                table.insert(dark_page_panels, panel)
-                area = area + panel.w * panel.h
-            end
-        end
-        if not full_page or area > img_w * img_h * MIN_COVERAGE_RATIO then
-            panels = dark_page_panels
-        end
-    end
-    return panels
-end
-
+@tparam table pos position `{x, y}` in page pixels
+@treturn table|nil the `{x, y, w, h}` box in page pixels, or nil if there is no panel there
+--]]
 function KOPTContext_mt.__index:getPanelFromPage(pos)
     local function isInRect(x, y, w, h, pos_x, pos_y)
         return x < pos_x and y < pos_y and x + w > pos_x and y + h > pos_y
     end
 
-    for _, panel in ipairs(detectPanels(self)) do
+    for _, panel in ipairs(PanelDetection.findPanels(self.src)) do
         if isInRect(panel.x, panel.y, panel.w, panel.h, pos.x, pos.y) then
             return panel
         end
@@ -502,10 +432,14 @@ end
 --[[--
 Get the bounding boxes of all the panels of the page.
 
+A page with a single panel, or without panels framed over most of its content (text, title page,
+illustration), has none: it is shown whole.
+
+@tparam[opt] table info if given, gets the details of the detection, for debugging
 @treturn table|nil array of `{x, y, w, h}` boxes in page pixels, unsorted, or nil if no panel was found
 --]]
-function KOPTContext_mt.__index:getAllPanelsFromPage()
-    local panels = detectPanels(self)
+function KOPTContext_mt.__index:getAllPanelsFromPage(info)
+    local panels = PanelDetection.findPanels(self.src, info)
     if #panels > 0 then
         return panels
     end
