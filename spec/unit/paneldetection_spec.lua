@@ -137,9 +137,9 @@ describe("PanelDetection module", function()
             self:drawing(at[1], at[2], 300, 480)
         end
     end
-    -- the panels found, sorted top to bottom, left to right
-    function Page:detect(info)
-        local panels = PanelDetection.findPanels(self.bmp, info)
+    -- the panels found (given the profile of the book, if any), sorted top to bottom, left to right
+    function Page:detect(info, profile)
+        local panels = PanelDetection.findPanels(self.bmp, info, profile)
         k2pdfopt.bmp_free(self.bmp)
         table.sort(panels, function(a, b)
             if math.abs(a.y - b.y) > 10 then return a.y < b.y end
@@ -1363,6 +1363,137 @@ describe("PanelDetection module", function()
             assert.are.equal("panels", info.page_class)
             assertAround(panels[1], { 80, 80, 1440, 1080 }, 8)
             assertAround(panels[2], { 80, 1240, 1440, 1080 }, 8)
+        end)
+    end)
+
+    describe("on a double page, given the shape of the pages of its book", function()
+        -- two pages of a book of upright pages scanned as one image, 1600 x 1130
+        local W2, H2 = 1600, 1130
+        local UPRIGHT = { page_aspect = 0.707 }
+        -- one framed picture across both pages, a hatching and a drawing in it, and the white seam where
+        -- the two pages meet, seam px wide, down the fold
+        local function spread(seam)
+            local page = newPage(W2, H2)
+            page:frame(60, 60, 1480, 1010)
+            page:hatching(63, 400, 1474, 300, 8)
+            page:drawing(60, 60, 1480, 1010)
+            page:fill(800 - seam / 2, 0, seam, H2, 255)
+            return page
+        end
+        it("should show whole a picture across the fold, which the seam parts in two without the profile", function()
+            local info = {}
+            assert.are.equal(0, #spread(12):detect(info, UPRIGHT))
+            -- (the seam, given the ink of its two sides from the top of the frame to its bottom)
+            assertAround(info.fold, { 794, 60, 12, 1010 })
+            info = {}
+            local panels = spread(12):detect(info)
+            assert.are.equal(2, #panels)
+            assertAround(panels[1], { 60, 60, 734, 1010 })
+            assertAround(panels[2], { 806, 60, 734, 1010 })
+            assert.is_nil(info.fold)
+        end)
+        it("should show whole a picture across a fold whose seam is 3.5% of the page wide", function()
+            assert.are.equal(0, #spread(56):detect(nil, UPRIGHT))
+            assert.are.equal(2, #spread(56):detect())
+        end)
+        it("should cut two pages with their own margins at the fold, with or without the profile", function()
+            -- two framed panels on each page, a white band of 120 px between the pages (7.5% of the width)
+            local function pages()
+                local page = newPage(W2, H2)
+                for _, x in ipairs({ 0, 800 }) do
+                    page:panels({ x + 60, 60, 680, 480 }, { x + 60, 590, 680, 480 })
+                end
+                return page
+            end
+            for _, profile in ipairs({ UPRIGHT, false }) do
+                local panels = pages():detect(nil, profile or nil)
+                assert.are.equal(4, #panels)
+                assertAround(panels[1], { 60, 60, 680, 480 })
+                assertAround(panels[4], { 860, 590, 680, 480 })
+            end
+        end)
+        it("should keep whole the wide strips across the fold, one box each", function()
+            -- three framed strips across both pages, the seam 12 px wide down the fold
+            local function strips()
+                local page = newPage(W2, H2)
+                page:panels({ 60, 60, 1480, 300 }, { 60, 400, 1480, 300 }, { 60, 740, 1480, 330 })
+                page:fill(794, 0, 12, H2, 255)
+                return page
+            end
+            local panels = strips():detect(nil, UPRIGHT)
+            assert.are.equal(3, #panels)
+            assertAround(panels[2], { 60, 400, 1480, 300 })
+            assert.are.equal(6, #strips():detect())
+        end)
+        it("should show whole a dark double page, its light picture across the fold", function()
+            -- a light picture across both pages on a black page, the white seam down the fold
+            local function dark()
+                local page = newPage(W2, H2, 0)
+                page:fill(60, 60, 1480, 1010, 255)
+                page:hatching(60, 400, 1480, 300, 8)
+                page:drawing(60, 60, 1480, 1010)
+                page:fill(794, 0, 12, H2, 255)
+                return page
+            end
+            assert.are.equal(0, #dark():detect(nil, UPRIGHT))
+            assert.are.equal(2, #dark():detect())
+        end)
+        it("should not take a wide page of a book of wide pages for a double page", function()
+            local panels = spread(12):detect(nil, { page_aspect = 1.4 })
+            assert.are.equal(2, #panels)
+            assertAround(panels[1], { 60, 60, 734, 1010 })
+        end)
+        -- two pages side by side, each with a column of two panels, the white band between the panels of the
+        -- two pages band px wide: framed panels with a drawing, or if painted, gray boxes with a drawing
+        local function twoPages(band, painted)
+            local page = newPage(W2, H2)
+            local b0 = 800 - math.floor(band / 2) -- (the first column of the band)
+            local boxes = {}
+            for _, y in ipairs({ 40, 585 }) do
+                table.insert(boxes, { 40, y, b0 - 40, 505 })
+                table.insert(boxes, { b0 + band, y, 1560 - b0 - band, 505 })
+            end
+            for _, box in ipairs(boxes) do
+                if painted then
+                    page:fill(box[1], box[2], box[3], box[4], 160)
+                    page:drawing(unpack(box))
+                else
+                    page:panels(box)
+                end
+            end
+            return page, boxes
+        end
+        it("should find the panels of two pages that face each other across a narrow band, one by one", function()
+            -- (bands of 3.7% and of 5% of the width: the frames of the panels run along them)
+            for _, band in ipairs({ 59, 80 }) do
+                local page, boxes = twoPages(band)
+                local panels = page:detect(nil, UPRIGHT)
+                assert.are.equal(4, #panels)
+                for i, box in ipairs(boxes) do
+                    assertAround(panels[i], box)
+                end
+                assert.are.equal(4, #twoPages(band):detect())
+            end
+        end)
+        it("should still show whole a picture across the fold with dark lines along its cut", function()
+            -- the picture across the fold, the thin dark line along the inner edge of the scan of each page on
+            -- both sides of the seam over two runs of 12% of the height, and a black shape at the cut
+            local page = spread(12)
+            for _, y in ipairs({ 150, 800 }) do
+                page:fill(790, y, 2, 136, 60)
+                page:fill(808, y, 2, 136, 60)
+            end
+            page:figure(800, 600, 50, 40)
+            page:fill(794, 0, 12, H2, 255)
+            assert.are.equal(0, #page:detect(nil, UPRIGHT))
+        end)
+        it("should still join the panels of two pages painted up to their edges, without frames", function()
+            -- (a known limit: without a frame darker than their inside, their sides along the band are not told
+            -- from a picture that the seam cuts, and the band is taken for a seam)
+            local panels = twoPages(59, true):detect(nil, UPRIGHT)
+            assert.are.equal(2, #panels)
+            assertAround(panels[1], { 40, 40, 1520, 505 })
+            assert.are.equal(4, #twoPages(59, true):detect())
         end)
     end)
 end)

@@ -8,7 +8,13 @@ along them, then checks that the parts look like panels. The stages, in order:
 1. The ink map, newInkMap(). The page is reduced to a map of its ink: the pixels that differ from
    the page background, its paper (white, or yellowed or gray in an old scan), or black on a dark
    page (the color of the page border); on paper that is not white, but for the specks of its grain.
-   Every test that follows counts ink in rectangles, which a summed-area table gives at once.
+   Every test that follows counts ink in rectangles, which a summed-area table gives at once. On a
+   double page, two pages scanned as one image (the caller tells it by the usual shape of the pages
+   of the book, see findPanels()), the white seam at the fold takes the ink of its two sides where
+   the picture runs across it, see bridgeFold(): only a clean gutter is cut along it, where the white
+   runs through it (between the panels of the two pages, or along their margins). Where the frames
+   of panels run along it, it is the inner margins of two pages: it is left as it is, see
+   isBetweenPages().
 2. The cuts, cutRegion(). The content of the page is cut along its gutters, then each part again,
    until nothing cuts. Gutters come in kinds, tried from the plainest, each only where the kinds
    before it find nothing: the further down this list, the less a gutter looks like one, and the
@@ -99,6 +105,11 @@ local DARK_SIDE = 0.4          -- a light page dark along 40% of a side may have
 local DARK_COVERAGE = 0.7      -- if the panels found on a black background cover 70% of it
 local PAGE_EDGE = 0.01         -- what is within 1% of the page of its edge is on it (a bleed); the page border
 local MARGIN = 0.03            -- the noise along the edges of a scan lies within 3% of the page of them
+local FOLD_ASPECT = 1.7        -- a double page is 1.7 times as wide for its height as its book's pages (measured: 2),
+local FOLD_REACH = 0.04        -- the seam of its fold within 4% of its width of the middle,
+local FOLD_WIDTH = 0.06        -- 6% of its width at most (those measured: 0.1 to 3.8%)
+local FOLD_FRAME = 64          -- a frame line along the seam is darker than what is behind it by 64 gray levels:
+local FOLD_FRAMED = 0.8        -- along 80% of the rows it would be repaired on, the seam is the margins of two pages
 
 -- The panels
 local PANEL_AREA = 0.01        -- a panel covers at least 1% of the page,
@@ -286,13 +297,182 @@ local function dropSpecks(ink, w, h)
     end
 end
 
+-- Is a bitmap of width x height pixels a double page, two pages of its book scanned as one image: in a
+-- book of upright pages (profile.page_aspect, their usual width / height, under 1), wider than high and
+-- FOLD_ASPECT times as wide for its height as they are at least? See PanelDetection.findPanels().
+local function isDoublePage(width, height, profile)
+    local page_aspect = profile and profile.page_aspect
+    return page_aspect ~= nil and page_aspect < 1 and width > height and width / height >= FOLD_ASPECT * page_aspect
+end
+
+-- The first ink of a row of a light ink map beside the band at the fold of a double page, within
+-- BORDER_REACH of it: how far it is from column edge, going step (-1 or 1) away from the band, or nothing
+-- if there is none; and whether it is a frame line, by the gray levels of the row (levels, w wide; the ink
+-- map cannot tell a frame from a tone behind it): its first thick pixels (a line width) darker by
+-- FOLD_FRAME at least than the lightest of those from thick + 1 to 2 * thick + 2 behind its first one. A
+-- frame line has the white or the light inside of its panel just behind it; the edge of a black shape,
+-- of a tone, of a drawing has nothing lighter so close.
+local function inkBesideFold(row, levels, w, edge, step, thick)
+    for d = 1, BORDER_REACH do
+        if row[edge + step * d] ~= 0 then
+            local first = edge + step * d
+            local line, behind = levels[first], 0
+            for t = 1, 2 * thick + 2 do
+                local x = first + step * t
+                if x >= 0 and x < w then
+                    if t < thick then
+                        if levels[x] < line then line = levels[x] end
+                    elseif t > thick then
+                        if levels[x] > behind then behind = levels[x] end
+                    end
+                end
+            end
+            return d, behind - line >= FOLD_FRAME
+        end
+    end
+end
+
+--[[
+Is the band at the fold of a double page, the columns x0 to x1 of a light ink map (ink, w x h; grayRow(y),
+the gray levels of row y), the inner margins of two pages rather than a seam through a picture? Two pages
+stored as one image, each with its own panels, meet at the fold in a white band, which may be narrower than
+FOLD_WIDTH: the frames of their panels, which end at the fold, run along it. A picture that the seam cuts
+has no frame along the cut. So the band is the margins of two pages if frame lines (see inkBesideFold()) run
+along it, on either side, on FOLD_FRAMED of the rows that would be given the ink of its two sides (those
+with ink within BORDER_REACH of it on both sides). Measured: all of them on two test pages with narrow
+margins; 35% at most on the 130 double pages of nine volumes of a manga, and none on most of them. Rows
+count where they make a run of frame lines at the same distance from the band (a pixel more or less from
+a row to the next) as long as the side of a picture (PICTURE_SIDE of the height): black shapes at the cut
+and the thin dark line along the inner edge of a scanned page make runs of 6 to 13% of the height, uneven
+ones; the frames of panels are even lines over the height of their panels (45% of the page on the test
+pages). The rows of the corners of a frame, a line width at both ends of the run, count with it: there
+the frame line runs across, with nothing lighter behind it. On a light map only: on a dark one, the seam
+is told from the black of the page, not from a picture.
+Not told: panels painted or toned up to their edges, without a frame darker than their inside, are taken
+for a picture (their facing sides are joined, as without this test); and a scan with a dark line along the
+inner edge of both pages over most rows is taken for two pages (shown in two halves, as without the
+profile).
+--]]
+local function isBetweenPages(ink, w, h, x0, x1, grayRow)
+    local thick = math.max(3, math.floor(math.min(w, h) * LINE_WIDTH + 0.5)) -- (of a frame line)
+    local least = math.floor(h * PICTURE_SIDE)
+    -- on each row: on each side, how far from the band a frame line is (0 if none; the left side first, then
+    -- the right one), and whether there is ink beside the band on both sides
+    local line_at = ffi.new("uint8_t[?]", 2 * h)
+    local both = ffi.new("uint8_t[?]", h)
+    local rows = 0 -- (those with ink beside the band on both sides: the rows that would be bridged)
+    for y = 0, h - 1 do
+        local row, levels = ink + y * w, grayRow(y)
+        local left, left_frame = inkBesideFold(row, levels, w, x0, -1, thick)
+        local right, right_frame = inkBesideFold(row, levels, w, x1, 1, thick)
+        if left_frame then line_at[y] = left end
+        if right_frame then line_at[h + y] = right end
+        if left and right then
+            both[y] = 1
+            rows = rows + 1
+        end
+    end
+    -- the rows of the runs of frame lines on each side, as long as the side of a picture, with the corners
+    local framed = ffi.new("uint8_t[?]", h)
+    for side = 0, 1 do
+        local at = line_at + side * h
+        local start -- (of the run, if any)
+        for y = 0, h do
+            local d = y < h and at[y] or 0
+            if not (d > 0 and start and math.abs(d - at[y - 1]) <= 1) then
+                if start and y - start >= least then
+                    for i = math.max(0, start - thick), math.min(h - 1, y - 1 + thick) do
+                        framed[i] = 1
+                    end
+                end
+                start = d > 0 and y or nil
+            end
+        end
+    end
+    local along = 0 -- (the rows that would be bridged, with a frame line along the band)
+    for y = 0, h - 1 do
+        if both[y] == 1 and framed[y] == 1 then
+            along = along + 1
+        end
+    end
+    return rows > 0 and along >= FOLD_FRAMED * rows
+end
+
+--[[
+On the ink map of a double page (ink, w x h, and its summed-area table: the ink of column x is sum[h *
+stride + x + 1] - sum[h * stride + x]; grayRow(y), the gray levels of row y), gives the seam at the fold
+the ink of its two sides. Where the two scanned pages meet, a white seam runs down the fold: through a
+picture that runs across the fold too, as a gutter would. The seam is the run of columns without ink
+(but for noise: a pixel per 400 of its length) nearest to the middle, within FOLD_REACH of the width of
+it, FOLD_WIDTH of the width wide at most; on a dark map, where the seam is white, the run of columns all
+ink. On a light map, a band along which the frames of panels run is no seam but the inner margins of two
+pages, see isBetweenPages(): it is left as it is. On each row where what is not like the seam (ink on a
+light map, no ink on a dark one) lies within BORDER_REACH of it on both sides, the seam is made like it,
+up to the nearest of it on each side: the picture goes on across the fold. The other rows stay as they were: the white
+between the panels of the two pages, or between their margins, still runs through the seam. Returns the
+box of the seam, {x0, y0, x1, y1}: its columns, and the first and last rows where it was changed, if it
+was (the sums are then to be made again); or nothing.
+--]]
+local function bridgeFold(ink, sum, w, h, stride, dark, grayRow)
+    local noise = math.floor(h / 400)
+    -- is column x of the seam?
+    local function isSeam(x)
+        local n = sum[h * stride + x + 1] - sum[h * stride + x]
+        if dark then
+            return n >= h - noise
+        end
+        return n <= noise
+    end
+    -- (the run nearest to the middle, from the left of it first)
+    local mid, reach = math.floor(w / 2), math.floor(w * FOLD_REACH)
+    local x0, x1
+    for d = 0, reach do
+        for side = -1, 1, 2 do
+            local x = mid + side * d
+            if not x0 and isSeam(x) then
+                x0, x1 = x, x
+                while x0 > 0 and isSeam(x0 - 1) do x0 = x0 - 1 end
+                while x1 < w - 1 and isSeam(x1 + 1) do x1 = x1 + 1 end
+            end
+        end
+        if x0 then break end
+    end
+    if not x0 or x1 - x0 + 1 > w * FOLD_WIDTH or x0 < BORDER_REACH or x1 > w - 1 - BORDER_REACH then
+        return
+    end
+    if not dark and isBetweenPages(ink, w, h, x0, x1, grayRow) then
+        return
+    end
+    local seam = dark and 1 or 0 -- (the ink of the seam)
+    local y0, y1
+    for y = 0, h - 1 do
+        local row = ink + y * w
+        local left, right -- (how far the nearest pixel unlike the seam is, on each side)
+        for k = 1, BORDER_REACH do
+            if not left and row[x0 - k] ~= seam then left = k end
+            if not right and row[x1 + k] ~= seam then right = k end
+        end
+        if left and right then
+            for x = x0 - left + 1, x1 + right - 1 do
+                row[x] = 1 - seam
+            end
+            y0, y1 = y0 or y, y
+        end
+    end
+    if y0 then
+        return { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
+    end
+end
+
 -- The ink map of a bitmap, or nothing if it is too small or not gray or RGB (dark: true for a dark
 -- page, false for a light one, nil to tell from the page border). On a light page, ink is what is
 -- darker than LIGHT_INK and than PAPER_INK of the level of its paper, see findBackground(), but for
--- the specks of the grain of a paper that is not white, see dropSpecks(). Its arrays are freed with
+-- the specks of the grain of a paper that is not white, see dropSpecks(). On a double page (profile:
+-- what is known of the book, see isDoublePage()), the seam at the fold has the ink of its two sides
+-- where the picture runs across it, see bridgeFold(). Its arrays are freed with
 -- freeArrays(map.arrays). analysePage() gives it printed, the box of the printed area of the page,
 -- see trimMargins().
-local function newInkMap(bmp, dark)
+local function newInkMap(bmp, dark, profile)
     local width, height = bmp.width, bmp.height
     if bmp.data == nil or width < 16 or height < 16 or (bmp.bpp ~= 8 and bmp.bpp ~= 24) then
         return
@@ -393,6 +573,20 @@ local function newInkMap(bmp, dark)
             end
         end
     end
+    -- (on a double page, the seam at the fold is no paper where the picture runs across it: its sums
+    -- are made again)
+    local fold = isDoublePage(width, height, profile) and bridgeFold(ink, sum, w, h, stride, dark, grayRow) or nil
+    if fold then
+        for y = 0, h - 1 do
+            local ink_row = ink + y * w
+            local sum_row, sum_above = sum + (y + 1) * stride + 1, sum + y * stride + 1
+            local row_sum = 0
+            for x = 0, w - 1 do
+                row_sum = row_sum + ink_row[x]
+                sum_row[x] = sum_above[x] + row_sum
+            end
+        end
+    end
     local map = {
         width = width, height = height, -- of the bitmap
         f = f, w = w, h = h, -- the scale factor, and the size of the map
@@ -401,6 +595,7 @@ local function newInkMap(bmp, dark)
         arrays = arrays, -- (those of its side maps too)
         dark = dark,
         dark_edges = dark_edges, -- the largest share of a side of the page that is dark
+        fold = fold, -- on a double page, the box of the seam at the fold, see bridgeFold()
     }
     -- the ink in a rectangle (bounds included)
     function map.inkIn(x0, y0, x1, y1)
@@ -1410,7 +1605,8 @@ band crossed by drawings over at most BRIDGED of its length (a balloon, a sound 
 at one of its ends at least (unlike a band within a panel, which ends on its frame), is a bridged
 gutter if it is lined by panel borders on both sides, with room for a panel on both sides, and if
 no frame runs across it (an inset laid over the gutter), see isCrossedByFrame(), nor a framed box,
-see isCrossedByBox(). Returns an array of {g0, g1, clean}, the first and last rows (or columns) of
+see isCrossedByBox(); not along the seam at the fold of a double page, where the picture runs across
+it, see bridgeFold(). Returns an array of {g0, g1, clean}, the first and last rows (or columns) of
 the bands, in order.
 --]]
 local function findGutters(map, r, vertical)
@@ -1513,6 +1709,7 @@ local function findGutters(map, r, vertical)
                         table.insert(gutters, { g0 = clean0, g1 = clean1, clean = true })
                     end
                 elseif b1 - b0 + 1 >= min_size and b0 - c0 >= min_panel and c1 - b1 >= min_panel
+                        and not (vertical and map.fold and b0 <= map.fold.x1 and b1 >= map.fold.x0)
                         and inkedLength(b0, b1) <= bridged -- (crossed by a few drawings)
                         and inkedLength(b0 - border, b0 - 1) >= bordered
                         and inkedLength(b1 + 1, b1 + border) >= bordered
@@ -2894,11 +3091,17 @@ end
 local cutRegion
 
 -- Cuts a region along a line: a slanted gutter, a gutter seen from its frames or the frame of a
--- strip, {px, py, qx, qy}, if there is room for a panel on both sides. Each side is then cut as a
--- map of its own, see sideMap(); the side of line.next, if any, along that line first, see
--- findStripFrames(). Returns whether the region was cut.
+-- strip, {px, py, qx, qy}, if there is room for a panel on both sides, and if it is clean or not
+-- along the seam at the fold of a double page (within BORDER_REACH of it at both ends), see
+-- bridgeFold(). Each side is then cut as a map of its own, see sideMap(); the side of line.next, if
+-- any, along that line first, see findStripFrames(). Returns whether the region was cut.
 local function cutAlongLine(map, r, line, depth, leaves, cuts)
     local px, py, qx, qy = line.px, line.py, line.qx, line.qy
+    local fold = map.fold
+    if fold and not line.clean and px >= fold.x0 - BORDER_REACH and px <= fold.x1 + BORDER_REACH
+            and qx >= fold.x0 - BORDER_REACH and qx <= fold.x1 + BORDER_REACH then
+        return false
+    end
     local before = sideBox(map, r, px, py, qx, qy, 1)
     local after = before and isPanelSized(map, before) and sideBox(map, r, px, py, qx, qy, -1)
     if not (after and isPanelSized(map, after)) then
@@ -3774,18 +3977,20 @@ end
 Returns the bounding boxes of the panels found in a bitmap (none if the page is not made of panels),
 and the page class: "panels", "single" (one panel, or a splash page), "unframed" (text page, title
 page, illustration) or "empty"; then whether the page is dark, the largest share of a side that is
-dark, and the ink map (to free its arrays). dark: see newInkMap(). If info is a table, it gets the
-details of the detection, for debugging: the page class, the candidate regions, the gutters cut, the
-content added to panels or left out, all in bitmap pixels.
+dark, and the ink map (to free its arrays). dark, profile: see newInkMap(). If info is a table, it
+gets the details of the detection, for debugging: the page class, the candidate regions, the gutters
+cut, the content added to panels or left out, the seam at the fold of a double page, all in bitmap
+pixels.
 --]]
-local function analysePage(bmp, dark, info)
-    local map = newInkMap(bmp, dark)
+local function analysePage(bmp, dark, info, profile)
+    local map = newInkMap(bmp, dark, profile)
     if not map then
         return {}, "empty"
     end
     local cuts = info and {}
     if info then
         info.scale, info.dark = map.f, map.dark
+        info.fold = map.fold and toBitmap(map, map.fold)
         info.widened, info.added, info.left_out = {}, {}, {}
     end
     local class, panels = "empty", {}
@@ -3836,12 +4041,21 @@ panels cover) and, as arrays of `{x, y, w, h}` boxes in bitmap pixels, `candidat
 (the regions that may be panels, and the others), `cuts` (the
 straight gutters cut along), `widened`, `added` and `left_out` (the content that the coverage audit
 gave to a panel, made a panel, or left out); `slanted` has the other lines cut along, as
-`{x0, y0, x1, y1, clean}`
+`{x0, y0, x1, y1, clean}`; `fold`, on a double page, the `{x, y, w, h}` box of the seam at the fold
+where the picture runs across it, from its first row given the ink of its two sides to its last one
+@tparam[opt] table profile what is known of the book the page is from, every field optional (an
+empty profile is as none): `page_aspect`, the usual width / height of its pages. In a book of upright
+pages (`page_aspect` under 1), a page wider than high and at least 1.7 times as wide for its height
+as they are is a double page, two pages scanned as one image: the white seam where they meet is no
+gutter where the picture runs across the fold (a wide strip, a spread), but it still cuts where the
+white runs through it (between the panels of the two pages, or their margins), and all along it
+where the frames of panels run along it (two pages, each with its own panels). Without the profile,
+a double page cannot be told from a wide strip whose middle gutter is a real one.
 @treturn table array of `{x, y, w, h}` boxes in bitmap pixels, unsorted; empty if the page is not
 made of panels (it is shown whole)
 --]]
-function PanelDetection.findPanels(bmp, info)
-    local panels, class, dark, dark_edges, map = analysePage(bmp, nil, info)
+function PanelDetection.findPanels(bmp, info, profile)
+    local panels, class, dark, dark_edges, map = analysePage(bmp, nil, info, profile)
     -- (the arrays of the maps freed as soon as done with, not to wait for the garbage collector)
     if map then
         freeArrays(map.arrays)
@@ -3852,7 +4066,7 @@ function PanelDetection.findPanels(bmp, info)
     -- its frames has them along its border)
     if (class == "single" or class == "unframed") and (dark or dark_edges and dark_edges >= DARK_SIDE) then
         local other_info = info and {}
-        local other_panels, other_class, _, _, other_map = analysePage(bmp, not dark, other_info)
+        local other_panels, other_class, _, _, other_map = analysePage(bmp, not dark, other_info, profile)
         if other_map then
             freeArrays(other_map.arrays)
         end
@@ -3864,6 +4078,7 @@ function PanelDetection.findPanels(bmp, info)
         if other_class == "panels" and area >= DARK_COVERAGE * bmp.width * bmp.height then
             if info then
                 for k, v in pairs(other_info) do info[k] = v end
+                info.fold = other_info.fold -- (none too)
                 info.inverted = true
             end
             return other_panels

@@ -415,14 +415,15 @@ end
 Get the bounding box of the panel at a position of the page, see getAllPanelsFromPage().
 
 @tparam table pos position `{x, y}` in page pixels
+@tparam[opt] table profile what is known of the book the page is from, see getAllPanelsFromPage()
 @treturn table|nil the `{x, y, w, h}` box in page pixels, or nil if there is no panel there
 --]]
-function KOPTContext_mt.__index:getPanelFromPage(pos)
+function KOPTContext_mt.__index:getPanelFromPage(pos, profile)
     local function isInRect(x, y, w, h, pos_x, pos_y)
         return x < pos_x and y < pos_y and x + w > pos_x and y + h > pos_y
     end
 
-    for _, panel in ipairs(PanelDetection.findPanels(self.src)) do
+    for _, panel in ipairs(PanelDetection.findPanels(self.src, nil, profile)) do
         if isInRect(panel.x, panel.y, panel.w, panel.h, pos.x, pos.y) then
             return panel
         end
@@ -436,10 +437,14 @@ A page with a single panel, or without panels framed over most of its content (t
 illustration), has none: it is shown whole.
 
 @tparam[opt] table info if given, gets the details of the detection, for debugging
+@tparam[opt] table profile what is known of the book the page is from, every field optional:
+`page_aspect`, the usual width / height of its pages, with which a page about twice as wide for its
+height is taken for a double page (two pages scanned as one image, their seam at the fold no gutter
+where the picture runs across it). See PanelDetection.findPanels().
 @treturn table|nil array of `{x, y, w, h}` boxes in page pixels, unsorted, or nil if no panel was found
 --]]
-function KOPTContext_mt.__index:getAllPanelsFromPage(info)
-    local panels = PanelDetection.findPanels(self.src, info)
+function KOPTContext_mt.__index:getAllPanelsFromPage(info, profile)
+    local panels = PanelDetection.findPanels(self.src, info, profile)
     if #panels > 0 then
         return panels
     end
