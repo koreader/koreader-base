@@ -1,5 +1,5 @@
 diff --git a/source/html/css-apply.c b/source/html/css-apply.c
-index 1500f8e..35fdd1c 100644
+index cf0cc27e8..938a371c8 100644
 --- a/source/html/css-apply.c
 +++ b/source/html/css-apply.c
 @@ -1191,7 +1191,7 @@ fz_add_css_font_face(fz_context *ctx, fz_html_font_set *set, fz_archive *zip, co

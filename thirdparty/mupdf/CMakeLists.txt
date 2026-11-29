@@ -19,8 +19,6 @@ list(APPEND PATCH_FILES
     relink_on_xlibs_change.patch
     # Fix symbols visiblity.
     visibility.patch
-    # Fix build when getentropy is not available (glibc < 2.25).
-    fix_build_without_getentropy.patch
     # Set SVG default font size
     svg_font_size.patch
     # Open font files from @font-face css rules
@@ -134,9 +132,9 @@ list(APPEND BUILD_CMD COMMAND ${MAKE_CMD} libs)
 list(APPEND INSTALL_CMD COMMAND ${MAKE_CMD} DESTDIR=${STAGING_DIR} prefix=/ install-libs)
 
 external_project(
-    DOWNLOAD URL 93158ed50048483ab007c8c68c67e309
-    https://github.com/ArtifexSoftware/mupdf-downloads/releases/download/1.28.6/mupdf-1.28.6-source.tar.lz
-    https://mupdf.com/downloads/archive/mupdf-1.28.6-source.tar.lz
+    DOWNLOAD URL 2d5423d054c638750f8b83d261c99064
+    https://github.com/ArtifexSoftware/mupdf-downloads/releases/download/1.28.7/mupdf-1.28.7-source.tar.lz
+    https://mupdf.com/downloads/archive/mupdf-1.28.7-source.tar.lz
     PATCH_FILES ${PATCH_FILES}
     PATCH_COMMAND ${PATCH_CMD}
     BUILD_COMMAND ${BUILD_CMD}
