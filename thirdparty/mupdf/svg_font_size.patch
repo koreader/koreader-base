@@ -1,17 +1,17 @@
 diff --git a/include/mupdf/fitz/context.h b/include/mupdf/fitz/context.h
-index e2553b7..f9e7611 100644
+index 5b2c46885..35188868c 100644
 --- a/include/mupdf/fitz/context.h
 +++ b/include/mupdf/fitz/context.h
-@@ -926,6 +926,7 @@ struct fz_context
+@@ -930,6 +930,7 @@ struct fz_context
  	fz_colorspace_context *colorspace;
  	fz_store *store;
  	fz_glyph_cache *glyph_cache;
 +	float layout_em;
  };
  
- fz_context *fz_new_context_imp(const fz_alloc_context *alloc, const fz_locks_context *locks, size_t max_store, const char *version);
+ FZ_FUNCTION
 diff --git a/source/fitz/context.c b/source/fitz/context.c
-index 9549b55..4b454d7 100644
+index 9549b55cf..4b454d7ef 100644
 --- a/source/fitz/context.c
 +++ b/source/fitz/context.c
 @@ -264,6 +264,7 @@ fz_new_context_imp(const fz_alloc_context *alloc, const fz_locks_context *locks,
@@ -23,7 +23,7 @@ index 9549b55..4b454d7 100644
  	/* We are our own master! */
  	ctx->master = ctx;
 diff --git a/source/fitz/document.c b/source/fitz/document.c
-index 200016f..9042a60 100644
+index 200016fbf..9042a601f 100644
 --- a/source/fitz/document.c
 +++ b/source/fitz/document.c
 @@ -830,6 +830,7 @@ fz_layout_document(fz_context *ctx, fz_document *doc, float w, float h, float em
@@ -35,10 +35,10 @@ index 200016f..9042a60 100644
  	}
  }
 diff --git a/source/svg/svg-run.c b/source/svg/svg-run.c
-index 2819829..8259e00 100644
+index ab916b838..4027da9d0 100644
 --- a/source/svg/svg-run.c
 +++ b/source/svg/svg-run.c
-@@ -1784,11 +1784,11 @@ svg_parse_document_bounds(fz_context *ctx, svg_document *doc, fz_xml *root)
+@@ -1776,11 +1776,11 @@ svg_parse_document_bounds(fz_context *ctx, svg_document *doc, fz_xml *root)
  	{
  		doc->width = DEF_WIDTH;
  		if (w_att)
@@ -52,7 +52,7 @@ index 2819829..8259e00 100644
  	}
  }
  
-@@ -1811,7 +1811,7 @@ svg_run_document(fz_context *ctx, svg_document *doc, fz_xml *root, fz_device *de
+@@ -1803,7 +1803,7 @@ svg_run_document(fz_context *ctx, svg_document *doc, fz_xml *root, fz_device *de
  	state.viewbox_h = DEF_HEIGHT;
  	state.viewbox_size = sqrtf(DEF_WIDTH*DEF_WIDTH + DEF_HEIGHT*DEF_HEIGHT) / sqrtf(2);
  
