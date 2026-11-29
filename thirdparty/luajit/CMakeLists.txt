@@ -104,7 +104,7 @@ endif()
 append_tree_install_commands(INSTALL_CMD src/jit jit)
 
 external_project(
-    DOWNLOAD GIT 96f7b297326e9fd454b7186c6858b2773f94a0dc
+    DOWNLOAD GIT b82d612fe6d4d9901e63cb9fb9d7ddd201b03180
     https://github.com/LuaJIT/LuaJIT
     PATCH_FILES ${PATCH_FILES}
     PATCH_COMMAND ${PATCH_CMD}
