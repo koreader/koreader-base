@@ -2195,17 +2195,9 @@ function BB4_mt.__index:paintRectRGB32(x, y, w, h, color, setter)
     end
 end
 
---[[
-Paint a run of a shape's pixels, the same ones setPixelClamped would set one at a time.
-
-paintCircle and paintRoundedCorner used to set every pixel through setPixelClamped. LuaJIT can't
-compile those loops ("loop unroll limit reached"), so each pixel was a call from the interpreter into
-setPixel, getInverse and the color's invert. Called often enough, LuaJIT blacklists those small
-functions, and from its next trace flush on, every per-pixel path through them (blitDefault,
-paintRect's setter loop...) runs interpreted: on a 24bpp PocketBook, a full-screen refresh then
-takes 15 to 40s until KOReader restarts. Filling each run at once avoids the calls entirely.
-See koreader/koreader#16486.
---]]
+-- Paint a run of a shape's pixels at once, rather than through setPixelClamped one at a time:
+-- per-pixel calls from loops LuaJIT can't compile get its shared helpers blacklisted
+-- (see koreader/koreader#16486).
 local function paintShapeRun(bb, x, y, w, h, c)
     if w <= 0 or h <= 0 then return end
     if ffi.istype(Color8, c) then
