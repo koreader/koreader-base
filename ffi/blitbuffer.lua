@@ -2196,6 +2196,32 @@ function BB4_mt.__index:paintRectRGB32(x, y, w, h, color, setter)
 end
 
 --[[
+Paint a run of a shape's pixels, the same ones setPixelClamped would set one at a time.
+
+paintCircle and paintRoundedCorner used to set every pixel through setPixelClamped. LuaJIT can't
+compile those loops ("loop unroll limit reached"), so each pixel was a call from the interpreter into
+setPixel, getInverse and the color's invert. Called often enough, LuaJIT blacklists those small
+functions, and from its next trace flush on, every per-pixel path through them (blitDefault,
+paintRect's setter loop...) runs interpreted: on a 24bpp PocketBook, a full-screen refresh then
+takes 15 to 40s until KOReader restarts. Filling each run at once avoids the calls entirely.
+See koreader/koreader#16486.
+--]]
+local function paintShapeRun(bb, x, y, w, h, c)
+    if w <= 0 or h <= 0 then return end
+    if ffi.istype(Color8, c) then
+        bb:paintRect(x, y, w, h, c)
+    elseif ffi.istype(ColorRGB32, c) then
+        bb:paintRectRGB32(x, y, w, h, c)
+    else
+        for tmp_y = y, y+h-1 do
+            for tmp_x = x, x+w-1 do
+                bb:setPixelClamped(tmp_x, tmp_y, c)
+            end
+        end
+    end
+end
+
+--[[
 paint a circle onto this buffer
 
 @param x1 X coordinate of the circle's center
@@ -2222,12 +2248,11 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
     local delta2 = 5/4 - r2
 
     -- draw two axles
-    for tmp_y = r, r2+1, -1 do
-        self:setPixelClamped(center_x+0, center_y+tmp_y, c)
-        self:setPixelClamped(center_x-0, center_y-tmp_y, c)
-        self:setPixelClamped(center_x+tmp_y, center_y+0, c)
-        self:setPixelClamped(center_x-tmp_y, center_y-0, c)
-    end
+    local n = r - r2
+    paintShapeRun(self, center_x, center_y+r2+1, 1, n, c)
+    paintShapeRun(self, center_x, center_y-r, 1, n, c)
+    paintShapeRun(self, center_x+r2+1, center_y, n, 1, c)
+    paintShapeRun(self, center_x-r, center_y, n, 1, c)
 
     while x < y do
         -- decrease y if we are out of circle
@@ -2253,22 +2278,22 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
             end
         end
 
-        for tmp_y = y, y2+1, -1 do
-            self:setPixelClamped(center_x+x, center_y+tmp_y, c)
-            self:setPixelClamped(center_x+tmp_y, center_y+x, c)
+        -- the pixels from y down to y2+1, in each octant
+        n = y - y2
+        paintShapeRun(self, center_x+x, center_y+y2+1, 1, n, c)
+        paintShapeRun(self, center_x+y2+1, center_y+x, n, 1, c)
 
-            self:setPixelClamped(center_x+tmp_y, center_y-x, c)
-            self:setPixelClamped(center_x+x, center_y-tmp_y, c)
+        paintShapeRun(self, center_x+y2+1, center_y-x, n, 1, c)
+        paintShapeRun(self, center_x+x, center_y-y, 1, n, c)
 
-            self:setPixelClamped(center_x-x, center_y-tmp_y, c)
-            self:setPixelClamped(center_x-tmp_y, center_y-x, c)
+        paintShapeRun(self, center_x-x, center_y-y, 1, n, c)
+        paintShapeRun(self, center_x-y, center_y-x, n, 1, c)
 
-            self:setPixelClamped(center_x-tmp_y, center_y+x, c)
-            self:setPixelClamped(center_x-x, center_y+tmp_y, c)
-        end
+        paintShapeRun(self, center_x-y, center_y+x, n, 1, c)
+        paintShapeRun(self, center_x-x, center_y+y2+1, 1, n, c)
     end
     if r == w then
-        self:setPixelClamped(center_x, center_y, c)
+        paintShapeRun(self, center_x, center_y, 1, 1, c)
     end
 end
 
@@ -2283,7 +2308,6 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
         cblitbuffer.BB_paint_rounded_corner(ffi.cast(P_BlitBuffer, self),
             off_x, off_y, w, h, bw, r, c:getColor8().a, anti_alias or 0)
     else
-        -- Could be optimized like in 'blitbuffer.c'
         r = min(r, h, w)
         if bw > r then
             bw = r
@@ -2299,6 +2323,10 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
         local x2 = 0
         local y2 = r2
         local delta2 = 5/4 - r2
+
+        -- the corners' centers
+        local left, top = off_x+r, off_y+r
+        local right, bottom = off_x+w-r-1, off_y+h-r-1
 
         while x < y do
             -- decrease y if we are out of circle
@@ -2324,19 +2352,19 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
                 end
             end
 
-            for tmp_y = y, y2+1, -1 do
-                self:setPixelClamped((w-r)+off_x+x-1, (h-r)+off_y+tmp_y-1, c)
-                self:setPixelClamped((w-r)+off_x+tmp_y-1, (h-r)+off_y+x-1, c)
+            -- the pixels from y down to y2+1, in each octant
+            local n = y - y2
+            paintShapeRun(self, right+x, bottom+y2+1, 1, n, c)
+            paintShapeRun(self, right+y2+1, bottom+x, n, 1, c)
 
-                self:setPixelClamped((w-r)+off_x+tmp_y-1, (r)+off_y-x, c)
-                self:setPixelClamped((w-r)+off_x+x-1, (r)+off_y-tmp_y, c)
+            paintShapeRun(self, right+y2+1, top-x, n, 1, c)
+            paintShapeRun(self, right+x, top-y, 1, n, c)
 
-                self:setPixelClamped((r)+off_x-x, (r)+off_y-tmp_y, c)
-                self:setPixelClamped((r)+off_x-tmp_y, (r)+off_y-x, c)
+            paintShapeRun(self, left-x, top-y, 1, n, c)
+            paintShapeRun(self, left-y, top-x, n, 1, c)
 
-                self:setPixelClamped((r)+off_x-tmp_y, (h-r)+off_y+x-1, c)
-                self:setPixelClamped((r)+off_x-x, (h-r)+off_y+tmp_y-1, c)
-            end
+            paintShapeRun(self, left-y, bottom+x, n, 1, c)
+            paintShapeRun(self, left-x, bottom+y2+1, 1, n, c)
         end
     end
 end
