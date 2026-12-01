@@ -2195,24 +2195,6 @@ function BB4_mt.__index:paintRectRGB32(x, y, w, h, color, setter)
     end
 end
 
--- Paint a run of a shape's pixels at once, rather than through setPixelClamped one at a time:
--- per-pixel calls from loops LuaJIT can't compile get its shared helpers blacklisted
--- (see koreader/koreader#16486).
-local function paintShapeRun(bb, x, y, w, h, c)
-    if w <= 0 or h <= 0 then return end
-    if ffi.istype(Color8, c) then
-        bb:paintRect(x, y, w, h, c)
-    elseif ffi.istype(ColorRGB32, c) then
-        bb:paintRectRGB32(x, y, w, h, c)
-    else
-        for tmp_y = y, y+h-1 do
-            for tmp_x = x, x+w-1 do
-                bb:setPixelClamped(tmp_x, tmp_y, c)
-            end
-        end
-    end
-end
-
 --[[
 paint a circle onto this buffer
 
@@ -2239,12 +2221,16 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
     local y2 = r2
     local delta2 = 5/4 - r2
 
+    -- fill each run of pixels at once: per-pixel calls from loops LuaJIT can't compile get its
+    -- shared helpers blacklisted (koreader/koreader#16486)
+    local paintRun = ffi.istype(Color8, c) and self.paintRect or self.paintRectRGB32
+
     -- draw two axles
     local n = r - r2
-    paintShapeRun(self, center_x, center_y+r2+1, 1, n, c)
-    paintShapeRun(self, center_x, center_y-r, 1, n, c)
-    paintShapeRun(self, center_x+r2+1, center_y, n, 1, c)
-    paintShapeRun(self, center_x-r, center_y, n, 1, c)
+    paintRun(self, center_x, center_y+r2+1, 1, n, c)
+    paintRun(self, center_x, center_y-r, 1, n, c)
+    paintRun(self, center_x+r2+1, center_y, n, 1, c)
+    paintRun(self, center_x-r, center_y, n, 1, c)
 
     while x < y do
         -- decrease y if we are out of circle
@@ -2272,20 +2258,20 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
 
         -- the pixels from y down to y2+1, in each octant
         n = y - y2
-        paintShapeRun(self, center_x+x, center_y+y2+1, 1, n, c)
-        paintShapeRun(self, center_x+y2+1, center_y+x, n, 1, c)
+        paintRun(self, center_x+x, center_y+y2+1, 1, n, c)
+        paintRun(self, center_x+y2+1, center_y+x, n, 1, c)
 
-        paintShapeRun(self, center_x+y2+1, center_y-x, n, 1, c)
-        paintShapeRun(self, center_x+x, center_y-y, 1, n, c)
+        paintRun(self, center_x+y2+1, center_y-x, n, 1, c)
+        paintRun(self, center_x+x, center_y-y, 1, n, c)
 
-        paintShapeRun(self, center_x-x, center_y-y, 1, n, c)
-        paintShapeRun(self, center_x-y, center_y-x, n, 1, c)
+        paintRun(self, center_x-x, center_y-y, 1, n, c)
+        paintRun(self, center_x-y, center_y-x, n, 1, c)
 
-        paintShapeRun(self, center_x-y, center_y+x, n, 1, c)
-        paintShapeRun(self, center_x-x, center_y+y2+1, 1, n, c)
+        paintRun(self, center_x-y, center_y+x, n, 1, c)
+        paintRun(self, center_x-x, center_y+y2+1, 1, n, c)
     end
     if r == w then
-        paintShapeRun(self, center_x, center_y, 1, 1, c)
+        paintRun(self, center_x, center_y, 1, 1, c)
     end
 end
 
@@ -2315,6 +2301,9 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
         local x2 = 0
         local y2 = r2
         local delta2 = 5/4 - r2
+
+        -- fill each run of pixels at once, as in paintCircle
+        local paintRun = ffi.istype(Color8, c) and self.paintRect or self.paintRectRGB32
 
         -- the corners' centers
         local left, top = off_x+r, off_y+r
@@ -2346,17 +2335,17 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
 
             -- the pixels from y down to y2+1, in each octant
             local n = y - y2
-            paintShapeRun(self, right+x, bottom+y2+1, 1, n, c)
-            paintShapeRun(self, right+y2+1, bottom+x, n, 1, c)
+            paintRun(self, right+x, bottom+y2+1, 1, n, c)
+            paintRun(self, right+y2+1, bottom+x, n, 1, c)
 
-            paintShapeRun(self, right+y2+1, top-x, n, 1, c)
-            paintShapeRun(self, right+x, top-y, 1, n, c)
+            paintRun(self, right+y2+1, top-x, n, 1, c)
+            paintRun(self, right+x, top-y, 1, n, c)
 
-            paintShapeRun(self, left-x, top-y, 1, n, c)
-            paintShapeRun(self, left-y, top-x, n, 1, c)
+            paintRun(self, left-x, top-y, 1, n, c)
+            paintRun(self, left-y, top-x, n, 1, c)
 
-            paintShapeRun(self, left-y, bottom+x, n, 1, c)
-            paintShapeRun(self, left-x, bottom+y2+1, 1, n, c)
+            paintRun(self, left-y, bottom+x, n, 1, c)
+            paintRun(self, left-x, bottom+y2+1, 1, n, c)
         end
     end
 end
