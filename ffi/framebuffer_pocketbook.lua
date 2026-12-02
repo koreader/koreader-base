@@ -120,6 +120,17 @@ local function _updateFast(fb, x, y, w, h, dither)
     inkview.DynamicUpdate(x, y, w, h)
 end
 
+-- The firmware's libhwconfig.so has NEON routines (epdc_neon_*), run by inkview's screen
+-- updates, that don't preserve d8-d15 as the ARM ABI requires. JIT traces keep values in
+-- those across C calls, so a trace spanning a screen update can carry on with garbage.
+-- Where they're present, keep the update functions interpreted: no trace can span them.
+local function _hasNeonEpdc()
+    local ok, hwconfig = pcall(ffi.load, "hwconfig")
+    if not ok then return false end
+    pcall(ffi.cdef, "void epdc_neon_0_step(void);")
+    return (pcall(function() return hwconfig.epdc_neon_0_step end))
+end
+
 function framebuffer:init()
     self._finfo = ffi.new("struct fb_fix_screeninfo")
     self._vinfo = ffi.new("struct fb_var_screeninfo")
@@ -129,6 +140,13 @@ function framebuffer:init()
 
     self.debug("Initialize inkview screen")
     inkview.OpenScreen()
+
+    if _hasNeonEpdc() then
+        self.debug("firmware's epdc_neon_* clobber d8-d15: screen updates run without JIT")
+        jit.off(_updatePartial)
+        jit.off(_updateFull)
+        jit.off(_updateFast)
+    end
 
     local pb_fb = inkview.GetTaskFramebuffer(inkview.GetCurrentTask())
 
