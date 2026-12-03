@@ -49,10 +49,7 @@
 #include <sys/resource.h>
 #endif
 
-#include <mupdf/fitz.h>
-
-/* Symbol visibility, matching wrap-mupdf.h on non-Windows builds. */
-#define WORKER_PUBLIC __attribute__((visibility("default")))
+#include "wrap-mupdf.h"
 
 typedef enum {
     WORKER_IDLE = 0,
@@ -322,7 +319,7 @@ static void *worker_thread_func(void *arg)
     return NULL;
 }
 
-WORKER_PUBLIC int mupdf_worker_init(fz_context *main_ctx)
+DLL_PUBLIC int mupdf_worker_init(fz_context *main_ctx)
 {
     pthread_mutex_lock(&g_worker.mutex);
     if (g_worker.initialized) {
@@ -356,7 +353,7 @@ WORKER_PUBLIC int mupdf_worker_init(fz_context *main_ctx)
     return 0;
 }
 
-WORKER_PUBLIC int mupdf_worker_submit(fz_display_list *list, const fz_matrix *ctm, const fz_rect *scissor, const fz_irect *bbox, unsigned char *bb_data, int stride, int colorspace, int alpha, int transparency_mask, float gamma, float saturation)
+DLL_PUBLIC int mupdf_worker_submit(fz_display_list *list, const fz_matrix *ctm, const fz_rect *scissor, const fz_irect *bbox, unsigned char *bb_data, int stride, int colorspace, int alpha, int transparency_mask, float gamma, float saturation)
 {
     pthread_mutex_lock(&g_worker.mutex);
     if (!g_worker.initialized || g_worker.job.state == WORKER_RUNNING) {
@@ -383,7 +380,7 @@ WORKER_PUBLIC int mupdf_worker_submit(fz_display_list *list, const fz_matrix *ct
     return 0;
 }
 
-WORKER_PUBLIC int mupdf_worker_status(void)
+DLL_PUBLIC int mupdf_worker_status(void)
 {
     pthread_mutex_lock(&g_worker.mutex);
     int state = g_worker.job.state;
@@ -391,7 +388,7 @@ WORKER_PUBLIC int mupdf_worker_status(void)
     return state;
 }
 
-WORKER_PUBLIC void mupdf_worker_abort(void)
+DLL_PUBLIC void mupdf_worker_abort(void)
 {
     pthread_mutex_lock(&g_worker.mutex);
     if (g_worker.job.state == WORKER_RUNNING) {
@@ -401,7 +398,7 @@ WORKER_PUBLIC void mupdf_worker_abort(void)
 }
 
 /* Wait for the in-flight job to leave WORKER_RUNNING and return its state. */
-WORKER_PUBLIC int mupdf_worker_wait(void)
+DLL_PUBLIC int mupdf_worker_wait(void)
 {
     pthread_mutex_lock(&g_worker.mutex);
     while (g_worker.job.state == WORKER_RUNNING) {
@@ -412,7 +409,7 @@ WORKER_PUBLIC int mupdf_worker_wait(void)
     return state;
 }
 
-WORKER_PUBLIC void mupdf_worker_shutdown(void)
+DLL_PUBLIC void mupdf_worker_shutdown(void)
 {
     pthread_mutex_lock(&g_worker.mutex);
     if (!g_worker.initialized) {
