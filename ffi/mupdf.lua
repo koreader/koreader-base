@@ -107,6 +107,7 @@ local function merror(ctx, message)
 end
 
 local function drop_document(ctx, doc)
+    ensure_worker_idle()
     -- Clear the cdata finalizer to avoid a double-free
     ffi.gc(doc, nil)
     M.fz_drop_document(ctx, doc)

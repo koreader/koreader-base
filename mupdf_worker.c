@@ -180,7 +180,7 @@ static void worker_saturate_pixmap(fz_context *ctx, fz_pixmap *pix, double satur
     const int b_off = 2 - r_off;
     const int32_t sat_fp = (int32_t)lround(saturation * 256.0);
     for (int y = 0; y < pix->h; y++) {
-        if ((y & 63) == 0 && cookie->abort) {
+        if ((y & 63) == 0 && __atomic_load_n(&cookie->abort, __ATOMIC_RELAXED)) {
             return;
         }
         unsigned char *row = pix->samples + (size_t)y * pix->stride;
@@ -210,7 +210,7 @@ static void worker_gamma_pixmap(fz_pixmap *pix, float gamma, fz_cookie *cookie)
     }
 
     for (int y = 0; y < pix->h; y++) {
-        if ((y & 63) == 0 && cookie->abort) {
+        if ((y & 63) == 0 && __atomic_load_n(&cookie->abort, __ATOMIC_RELAXED)) {
             return;
         }
         unsigned char *s = pix->samples + (size_t)y * pix->stride;
@@ -290,18 +290,19 @@ static void *worker_thread_func(void *arg)
         }
 
         WorkerJob job = w->job;
+        w->job.list = NULL;
         fz_cookie *cookie = &w->job.cookie;
         pthread_mutex_unlock(&w->mutex);
 
         WorkerState result = WORKER_DONE;
         fz_try(w->worker_ctx) {
             worker_render_job(w->worker_ctx, &job, cookie);
-            if (cookie->abort) {
+            if (__atomic_load_n(&cookie->abort, __ATOMIC_RELAXED)) {
                 result = WORKER_ABORTED;
             }
         }
         fz_catch(w->worker_ctx) {
-            result = cookie->abort ? WORKER_ABORTED : WORKER_ERROR;
+            result = __atomic_load_n(&cookie->abort, __ATOMIC_RELAXED) ? WORKER_ABORTED : WORKER_ERROR;
         }
 
         /* Release the display list reference using the worker's cloned context
@@ -337,6 +338,7 @@ DLL_PUBLIC int mupdf_worker_init(fz_context *main_ctx)
         return -1;
     }
 
+    g_worker.job.list = NULL;
     g_worker.job.state = WORKER_IDLE;
     g_worker.shutdown = 0;
 
@@ -392,7 +394,7 @@ DLL_PUBLIC void mupdf_worker_abort(void)
 {
     pthread_mutex_lock(&g_worker.mutex);
     if (g_worker.job.state == WORKER_RUNNING) {
-        g_worker.job.cookie.abort = 1;
+        __atomic_store_n(&g_worker.job.cookie.abort, 1, __ATOMIC_RELAXED);
     }
     pthread_mutex_unlock(&g_worker.mutex);
 }
@@ -417,7 +419,7 @@ DLL_PUBLIC void mupdf_worker_shutdown(void)
         return;
     }
     g_worker.shutdown = 1;
-    g_worker.job.cookie.abort = 1;
+    __atomic_store_n(&g_worker.job.cookie.abort, 1, __ATOMIC_RELAXED);
     pthread_cond_signal(&g_worker.cond_start);
     pthread_mutex_unlock(&g_worker.mutex);
 
@@ -425,7 +427,13 @@ DLL_PUBLIC void mupdf_worker_shutdown(void)
 
     pthread_mutex_lock(&g_worker.mutex);
     g_worker.initialized = 0;
+    g_worker.job.state = WORKER_IDLE;
+    g_worker.main_ctx = NULL;
     if (g_worker.worker_ctx) {
+        if (g_worker.job.list) {
+            fz_drop_display_list(g_worker.worker_ctx, g_worker.job.list);
+            g_worker.job.list = NULL;
+        }
         fz_drop_context(g_worker.worker_ctx);
         g_worker.worker_ctx = NULL;
     }
