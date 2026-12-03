@@ -372,7 +372,7 @@ DLL_PUBLIC int mupdf_worker_submit(fz_display_list *list, const fz_matrix *ctm, 
     g_worker.job.transparency_mask = transparency_mask;
     g_worker.job.gamma = gamma;
     g_worker.job.saturation = saturation;
-    g_worker.job.cookie.abort = 0;
+    g_worker.job.cookie = (fz_cookie){ 0 };
     g_worker.job.state = WORKER_RUNNING;
 
     pthread_cond_signal(&g_worker.cond_start);
