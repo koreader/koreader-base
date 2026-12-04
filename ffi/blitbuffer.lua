@@ -2286,6 +2286,7 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
         cblitbuffer.BB_paint_rounded_corner(ffi.cast(P_BlitBuffer, self),
             off_x, off_y, w, h, bw, r, c:getColor8().a, anti_alias or 0)
     else
+        -- no anti-aliasing here, unlike blitbuffer.c
         r = min(r, h, w)
         if bw > r then
             bw = r
