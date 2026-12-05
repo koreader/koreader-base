@@ -128,35 +128,26 @@ local function strcoll(str1, str2)
     return C.strcoll(str1, str2) < 0
 end
 
-function util.strcoll(str1, str2)
-    -- lookup strcoll implementation on first use to avoid circular require
-    local strcoll_func = strcoll
-
-    -- Some devices lack compiled locales (Hi, Kobo!), preventing strcoll from behaving sanely. See issue koreader/koreader#686
-    if ffi.os == "Linux" and C.access("/usr/lib/locale/locale-archive", C.F_OK) ~= 0 then
-        strcoll_func = function(a, b)
-            return a < b
-        end
+-- Some devices lack compiled locales (Hi, Kobo!), preventing strcoll from behaving sanely. See issue koreader/koreader#686
+if ffi.os == "Linux" and C.access("/usr/lib/locale/locale-archive", C.F_OK) ~= 0 then
+    strcoll = function(a, b)
+        return a < b
     end
+end
 
-    local DALPHA_SORT_CASE_INSENSITIVE = G_defaults:readSetting("DALPHA_SORT_CASE_INSENSITIVE")
-    -- patch real strcoll implementation
-    util.strcoll = function(a, b)
-        if a == nil and b == nil then
-            return false
-        elseif a == nil then
-            return true
-        elseif b == nil then
-            return false
-        elseif DALPHA_SORT_CASE_INSENSITIVE then
-            return strcoll_func(string.lower(a), string.lower(b))
-        else
-            return strcoll_func(a, b)
-        end
+function util.strcoll(a, b)
+    if a == nil and b == nil then
+        return false
+    elseif a == nil then
+        return true
+    elseif b == nil then
+        return false
+    -- lookup the setting on each use, so that changes apply right away (and to avoid circular require)
+    elseif G_defaults:readSetting("DALPHA_SORT_CASE_INSENSITIVE") then
+        return strcoll(string.lower(a), string.lower(b))
+    else
+        return strcoll(a, b)
     end
-
-    -- delegate to real strcoll implementation
-    return util.strcoll(str1, str2)
 end
 
 --- Wrapper for C.realpath.
