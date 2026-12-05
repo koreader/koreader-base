@@ -970,6 +970,7 @@ static int getPosFromXPointer(lua_State *L) {
 
 	int y = 0;
 	int x = 0;
+	int bottom = 0;
 	ldomXPointer xp = doc->dom_doc->createXPointer(lString32(xpointer_str));
 	if ( !xp.isNull() ) { // Found in document
 		// Ensure xp points to a visible node that has a y in the document.
@@ -986,18 +987,24 @@ static int getPosFromXPointer(lua_State *L) {
 				}
 			}
 		}
-		lvPoint pt = xp.toPoint(true); // extended=true, for better accuracy
-		if (pt.y > 0) {
-			y = pt.y;
+		lvRect rc;
+		if ( xp.getRect( rc, true ) ) {
+			y = rc.top > 0 ? rc.top : y;
+			x = rc.left;
+			bottom = rc.bottom > 0 ? rc.bottom : bottom;
 		}
-		x = pt.x;
+		else {
+			x = -1; // as returned by xp.toPoint() on failure (probably not meaningful for frontend)
+		}
 	}
 
 	lua_pushinteger(L, y);
 	// Also returns the x value (as the 2nd returned value, as its
 	// less interesting to current code than the y value)
 	lua_pushinteger(L, x);
-	return 2;
+	// And also the bottom y (can help deciding if some part of a highlight is in the view)
+	lua_pushinteger(L, bottom);
+	return 3;
 }
 
 static int getCurrentPos(lua_State *L) {
