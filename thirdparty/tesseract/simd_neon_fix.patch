@@ -1,0 +1,24 @@
+diff --git a/src/arch/intsimdmatrixneon.cpp b/src/arch/intsimdmatrixneon.cpp
+index 24d00c0f..b26b778d 100644
+--- a/src/arch/intsimdmatrixneon.cpp
++++ b/src/arch/intsimdmatrixneon.cpp
+@@ -40,9 +40,18 @@
+ #      define TARGET_DOTPROD __attribute__((target("+dotprod")))
+ #    endif
+ #  elif defined(__aarch64__) && defined(__GNUC__)
+-#    if __GNUC__ >= 10
++#    if __GNUC__ >= 13
+ #      define HAVE_NEON_DOTPROD
+ #      define TARGET_DOTPROD __attribute__((target("+dotprod")))
++#    elif __GNUC__ >= 10
++#      define HAVE_NEON_DOTPROD
++#      if defined(__ARM_FEATURE_FP16_SCALAR_ARITHMETIC) || defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
++#        define TARGET_DOTPROD __attribute__((target("+dotprod")))
++#      elif defined(__ARM_FEATURE_CRYPTO)
++#        define TARGET_DOTPROD __attribute__((target("arch=armv8.2-a+dotprod+crypto")))
++#      else
++#        define TARGET_DOTPROD __attribute__((target("arch=armv8.2-a+dotprod")))
++#      endif
+ #    endif
+ #  endif
+ 
