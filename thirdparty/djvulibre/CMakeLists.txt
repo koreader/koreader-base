@@ -19,7 +19,7 @@ list(APPEND BUILD_CMD COMMAND ninja)
 list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 
 external_project(
-    DOWNLOAD GIT 4f2359aa9533f6f125102cec874aaf6e718585f0 # release.3.5.30.1-10-g4f2359a
+    DOWNLOAD GIT 5099075399386c6878e29cc925003ca9c963d4ad # release.3.5.30.1-12-g5099075
     https://gitlab.com/koreader/djvulibre.git
     PATCH_OVERLAY overlay
     PATCH_FILES ${PATCH_FILES}
