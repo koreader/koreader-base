@@ -2,16 +2,12 @@ local ffi = require("ffi")
 local BB = require("ffi/blitbuffer")
 local inkview = ffi.load("inkview")
 
-require("ffi/posix_h")
 require("ffi/linux_fb_h")
 
-local C = ffi.C
 local uint8pt_rodata = ffi.typeof("const uint8_t*")
 
 local framebuffer = {
     panel_has_color = true,
-    _saved_fb = nil,
-    _saved_fb_size = 0,
 }
 
 local function _getPhysicalRect(fb, x, y, w, h)
@@ -59,45 +55,17 @@ local function _shouldUseColorRefresh(fb, px, py, pw, ph)
     return use_color, rect_has_color
 end
 
-local function _freeSavedFB(fb)
-    if fb._saved_fb ~= nil then
-        ffi.gc(fb._saved_fb, nil)
-        C.free(fb._saved_fb)
-        fb._saved_fb = nil
-        fb._saved_fb_size = 0
-    end
-end
-
-local function _saveRawFB(fb)
-    local size = fb.fb_size
-    if not size or size <= 0 or fb.data == nil then
-        return false
-    end
-    if fb._saved_fb_size ~= size then
-        _freeSavedFB(fb)
-        local buf = C.malloc(size)
-        if buf == nil then
-            return false
-        end
-        fb._saved_fb = ffi.gc(buf, C.free)
-        fb._saved_fb_size = size
-    end
-    ffi.copy(fb._saved_fb, fb.data, size)
-    return true
-end
-
-local function _restoreRawFB(fb)
-    if fb._saved_fb ~= nil and fb.data ~= nil then
-        ffi.copy(fb.data, fb._saved_fb, fb._saved_fb_size)
-    end
-end
-
 local function _adjustAreaColours(fb)
     if fb.device.hasColorScreen() then
         fb.debug("adjusting image color saturation")
 
         inkview.adjustAreaDefault(fb.data, fb._finfo.line_length, fb._vinfo.width, fb._vinfo.height)
     end
+end
+
+local function _restoreRawBB(dst_bb, saved_bb)
+    ffi.copy(dst_bb.data, saved_bb.data, dst_bb.stride * dst_bb.h)
+    saved_bb:free()
 end
 
 local function _updatePartial(fb, x, y, w, h, dither)
@@ -108,18 +76,17 @@ local function _updatePartial(fb, x, y, w, h, dither)
     if fb.device.hasColorScreen() then
         local use_color, rect_has_color = _shouldUseColorRefresh(fb, x, y, w, h)
         if use_color then
-            local saved = false
+            local full_bb, saved_bb
             if rect_has_color then
                 -- inkview.adjustAreaDefault updates buffer in-place, with additional refreshes mangling content.
                 -- We need to restore the original buffer to make sure it won't be adjusted twice.
-                saved = _saveRawFB(fb)
-                if saved then
-                    _adjustAreaColours(fb)
-                end
+                full_bb = fb.full_bb or fb.bb
+                saved_bb = full_bb:copy()
+                _adjustAreaColours(fb)
             end
             inkview.PartialUpdateHQ(x, y, w, h)
-            if saved then
-                _restoreRawFB(fb)
+            if saved_bb then
+                _restoreRawBB(full_bb, saved_bb)
             end
             return
         end
@@ -132,19 +99,17 @@ local function _updateFull(fb, x, y, w, h, dither)
     fb.debug("refresh: inkview full", x, y, w, h, dither)
 
     if fb.device.hasColorScreen() then
-        local bb = fb.full_bb or fb.bb
-        local use_color, rect_has_color = _shouldUseColorRefresh(fb, 0, 0, bb.w, bb.h)
+        local full_bb = fb.full_bb or fb.bb
+        local use_color, rect_has_color = _shouldUseColorRefresh(fb, 0, 0, full_bb.w, full_bb.h)
         if use_color then
-            local saved = false
+            local saved_bb
             if rect_has_color then
-                saved = _saveRawFB(fb)
-                if saved then
-                    _adjustAreaColours(fb)
-                end
+                saved_bb = full_bb:copy()
+                _adjustAreaColours(fb)
             end
             inkview.FullUpdateHQ()
-            if saved then
-                _restoreRawFB(fb)
+            if saved_bb then
+                _restoreRawBB(full_bb, saved_bb)
             end
             return
         end
@@ -236,7 +201,6 @@ function framebuffer:close(reinit)
         self.bb:free()
         self.bb = nil
     end
-    _freeSavedFB(self)
 end
 
 --[[ framebuffer API ]]--
