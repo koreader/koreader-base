@@ -63,6 +63,11 @@ local function _adjustAreaColours(fb)
     end
 end
 
+local function _restoreRawBB(dst_bb, saved_bb)
+    ffi.copy(dst_bb.data, saved_bb.data, dst_bb.stride * dst_bb.h)
+    saved_bb:free()
+end
+
 local function _updatePartial(fb, x, y, w, h, dither)
     x, y, w, h = _getPhysicalRect(fb, x, y, w, h)
 
@@ -71,16 +76,17 @@ local function _updatePartial(fb, x, y, w, h, dither)
     if fb.device.hasColorScreen() then
         local use_color, rect_has_color = _shouldUseColorRefresh(fb, x, y, w, h)
         if use_color then
-            dither = rect_has_color
-            if dither then
+            local full_bb, saved_bb
+            if rect_has_color then
                 -- inkview.adjustAreaDefault updates buffer in-place, with additional refreshes mangling content.
                 -- We need to restore the original buffer to make sure it won't be adjusted twice.
-                fb:saveCurrentBB()
+                full_bb = fb.full_bb or fb.bb
+                saved_bb = full_bb:copy()
                 _adjustAreaColours(fb)
             end
             inkview.PartialUpdateHQ(x, y, w, h)
-            if dither then
-                fb:restoreFromSavedBB()
+            if saved_bb then
+                _restoreRawBB(full_bb, saved_bb)
             end
             return
         end
@@ -93,17 +99,17 @@ local function _updateFull(fb, x, y, w, h, dither)
     fb.debug("refresh: inkview full", x, y, w, h, dither)
 
     if fb.device.hasColorScreen() then
-        local bb = fb.full_bb or fb.bb
-        local use_color, rect_has_color = _shouldUseColorRefresh(fb, 0, 0, bb.w, bb.h)
+        local full_bb = fb.full_bb or fb.bb
+        local use_color, rect_has_color = _shouldUseColorRefresh(fb, 0, 0, full_bb.w, full_bb.h)
         if use_color then
-            dither = rect_has_color
-            if dither then
-                fb:saveCurrentBB()
+            local saved_bb
+            if rect_has_color then
+                saved_bb = full_bb:copy()
                 _adjustAreaColours(fb)
             end
             inkview.FullUpdateHQ()
-            if dither then
-                fb:restoreFromSavedBB()
+            if saved_bb then
+                _restoreRawBB(full_bb, saved_bb)
             end
             return
         end
