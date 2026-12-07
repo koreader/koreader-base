@@ -1,6 +1,7 @@
 require("ffi_wrapper")
 
 local Blitbuffer = require("ffi/blitbuffer")
+local ffi = require("ffi")
 
 describe("Blitbuffer unit tests", function()
     describe("Saturation transform", function()
@@ -702,6 +703,214 @@ describe("Blitbuffer unit tests", function()
                 assert.are.same({0x00, 0x00, 0x00}, {outside_gray.r, outside_gray.g, outside_gray.b})
             end
             Blitbuffer:setUseCBB(orig_cbb)
+        end)
+    end)
+    describe("rounded shapes", function()
+        -- The pixel-at-a-time paintCircle and paintRoundedCorner these replaced, as the reference
+        local function refPaintCircle(bb, center_x, center_y, r, c, w)
+            c = c or Blitbuffer.Color8(0)
+            if r == 0 then return end
+            if w == nil then w = r end
+            if w > r then w = r end
+            local x, y, delta = 0, r, 5/4 - r
+            local r2 = r - w
+            local x2, y2, delta2 = 0, r2, 5/4 - r2
+            for tmp_y = r, r2+1, -1 do
+                bb:setPixelClamped(center_x+0, center_y+tmp_y, c)
+                bb:setPixelClamped(center_x-0, center_y-tmp_y, c)
+                bb:setPixelClamped(center_x+tmp_y, center_y+0, c)
+                bb:setPixelClamped(center_x-tmp_y, center_y-0, c)
+            end
+            while x < y do
+                x = x + 1
+                if delta > 0 then
+                    y = y - 1
+                    delta = delta + 2*x - 2*y + 2
+                else
+                    delta = delta + 2*x + 1
+                end
+                if x2 > y2 then
+                    y2 = y2 + 1
+                    x2 = x2 + 1
+                else
+                    x2 = x2 + 1
+                    if delta2 > 0 then
+                        y2 = y2 - 1
+                        delta2 = delta2 + 2*x2 - 2*y2 + 2
+                    else
+                        delta2 = delta2 + 2*x2 + 1
+                    end
+                end
+                for tmp_y = y, y2+1, -1 do
+                    bb:setPixelClamped(center_x+x, center_y+tmp_y, c)
+                    bb:setPixelClamped(center_x+tmp_y, center_y+x, c)
+                    bb:setPixelClamped(center_x+tmp_y, center_y-x, c)
+                    bb:setPixelClamped(center_x+x, center_y-tmp_y, c)
+                    bb:setPixelClamped(center_x-x, center_y-tmp_y, c)
+                    bb:setPixelClamped(center_x-tmp_y, center_y-x, c)
+                    bb:setPixelClamped(center_x-tmp_y, center_y+x, c)
+                    bb:setPixelClamped(center_x-x, center_y+tmp_y, c)
+                end
+            end
+            if r == w then
+                bb:setPixelClamped(center_x, center_y, c)
+            end
+        end
+
+        -- Only its Lua branch: the C one (Color8 with canUseCbb) is left as it was
+        local function refPaintRoundedCorner(bb, off_x, off_y, w, h, bw, r, c)
+            if 2*r > h or 2*r > w or r == 0 then return end
+            r = math.min(r, h, w)
+            if bw > r then bw = r end
+            local x, y, delta = 0, r, 5/4 - r
+            local r2 = r - bw
+            local x2, y2, delta2 = 0, r2, 5/4 - r2
+            while x < y do
+                x = x + 1
+                if delta > 0 then
+                    y = y - 1
+                    delta = delta + 2*x - 2*y + 2
+                else
+                    delta = delta + 2*x + 1
+                end
+                if x2 > y2 then
+                    y2 = y2 + 1
+                    x2 = x2 + 1
+                else
+                    x2 = x2 + 1
+                    if delta2 > 0 then
+                        y2 = y2 - 1
+                        delta2 = delta2 + 2*x2 - 2*y2 + 2
+                    else
+                        delta2 = delta2 + 2*x2 + 1
+                    end
+                end
+                for tmp_y = y, y2+1, -1 do
+                    bb:setPixelClamped((w-r)+off_x+x-1, (h-r)+off_y+tmp_y-1, c)
+                    bb:setPixelClamped((w-r)+off_x+tmp_y-1, (h-r)+off_y+x-1, c)
+                    bb:setPixelClamped((w-r)+off_x+tmp_y-1, (r)+off_y-x, c)
+                    bb:setPixelClamped((w-r)+off_x+x-1, (r)+off_y-tmp_y, c)
+                    bb:setPixelClamped((r)+off_x-x, (r)+off_y-tmp_y, c)
+                    bb:setPixelClamped((r)+off_x-tmp_y, (r)+off_y-x, c)
+                    bb:setPixelClamped((r)+off_x-tmp_y, (h-r)+off_y+x-1, c)
+                    bb:setPixelClamped((r)+off_x-x, (h-r)+off_y+tmp_y-1, c)
+                end
+            end
+        end
+
+        local W, H = 37, 29
+        local types = {
+            Blitbuffer.TYPE_BB4, Blitbuffer.TYPE_BB8, Blitbuffer.TYPE_BB8A,
+            Blitbuffer.TYPE_BBRGB16, Blitbuffer.TYPE_BBRGB24, Blitbuffer.TYPE_BBRGB32,
+        }
+        local colors = {
+            Blitbuffer.Color8(0x55),
+            Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0xFF),
+            Blitbuffer.ColorRGB24(0x20, 0xA0, 0x60),
+            -- semi-transparent: their alpha is set as is, not blended
+            Blitbuffer.Color8A(0x33, 0x80),
+            Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0x7F),
+        }
+
+        -- A buffer of the type with every byte set from a fixed pattern
+        local function patterned(bbtype, rotation, inverse)
+            local bb = Blitbuffer.new(W, H, bbtype)
+            local p = ffi.cast("uint8_t *", bb.data)
+            for i = 0, tonumber(bb.stride) * bb.h - 1 do
+                p[i] = (i * 37 + 11) % 256
+            end
+            bb:setRotation(rotation)
+            bb:setInverse(inverse)
+            return bb
+        end
+
+        local function bytes(bb)
+            return ffi.string(bb.data, tonumber(bb.stride) * bb.h)
+        end
+
+        -- Each combination of type, rotation, inverse, C blitter and color: draw with the new and
+        -- the reference function onto identical buffers and compare every byte
+        local function compare(draw_new, draw_ref)
+            local orig_cbb = Blitbuffer:getUseCBB()
+            local cases = 0
+            for _, use_cbb in ipairs({ orig_cbb, false }) do
+                Blitbuffer:setUseCBB(use_cbb)
+                for _, bbtype in ipairs(types) do
+                    for rotation = 0, 3 do
+                        for inverse = 0, 1 do
+                            for _, c in ipairs(colors) do
+                                local a = patterned(bbtype, rotation, inverse)
+                                local b = patterned(bbtype, rotation, inverse)
+                                draw_new(a, c)
+                                draw_ref(b, c)
+                                assert.is_true(bytes(a) == bytes(b), string.format(
+                                    "type %d, rotation %d, inverse %d, cbb %s, color %s",
+                                    bbtype, rotation, inverse, tostring(use_cbb), tostring(c)))
+                                a:free()
+                                b:free()
+                                cases = cases + 1
+                            end
+                        end
+                    end
+                end
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+            return cases
+        end
+
+        it("should paint circles with the same pixels as setting them one at a time", function()
+            -- centered, then off each edge and corner, clipped
+            local centers = { {18, 14}, {2, 14}, {35, 14}, {18, 1}, {18, 27}, {-3, -2}, {40, 31} }
+            for _, rw in ipairs({ {1}, {2}, {5}, {9}, {13}, {13, 1}, {13, 3}, {9, 9}, {9, 20}, {6, 0} }) do
+                local r, w = rw[1], rw[2]
+                for _, cxy in ipairs(centers) do
+                    compare(
+                        function(bb, c) bb:paintCircle(cxy[1], cxy[2], r, c, w) end,
+                        function(bb, c) refPaintCircle(bb, cxy[1], cxy[2], r, c, w) end)
+                end
+            end
+        end)
+
+        it("should paint rounded corners with the same pixels as setting them one at a time", function()
+            local rects = {
+                {2, 3, 30, 22}, {0, 0, W, H}, {-6, -4, 20, 16}, {25, 18, 20, 16}, {4, 4, 11, 9},
+            }
+            for _, bwr in ipairs({ {1, 1}, {1, 4}, {3, 4}, {4, 4}, {2, 7}, {9, 7}, {7, 7} }) do
+                local bw, r = bwr[1], bwr[2]
+                for _, rect in ipairs(rects) do
+                    local x, y, w, h = rect[1], rect[2], rect[3], rect[4]
+                    compare(
+                        function(bb, c) bb:paintRoundedCorner(x, y, w, h, bw, r, c) end,
+                        function(bb, c)
+                            -- Color8 with the C blitter usable keeps its C path
+                            if ffi.istype("Color8", c) and bb:canUseCbb() then
+                                bb:paintRoundedCorner(x, y, w, h, bw, r, c)
+                            else
+                                refPaintRoundedCorner(bb, x, y, w, h, bw, r, c)
+                            end
+                        end)
+                end
+            end
+        end)
+
+        it("should paint shapes without going through setPixelClamped", function()
+            local bb = Blitbuffer.new(W, H, Blitbuffer.TYPE_BBRGB24)
+            bb:setInverse(1)
+            local calls = 0
+            local setPixelClamped = bb.setPixelClamped
+            -- Call hooks don't fire from compiled traces
+            jit.off()
+            debug.sethook(function()
+                local info = debug.getinfo(2, "f")
+                if info and info.func == setPixelClamped then calls = calls + 1 end
+            end, "c")
+            bb:setPixelClamped(0, 0, Blitbuffer.Color8(0x55)) -- the hook counts this one
+            bb:paintCircle(18, 14, 13, Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0xFF))
+            bb:paintRoundedCorner(2, 3, 30, 22, 4, 7, Blitbuffer.Color8(0x55))
+            debug.sethook()
+            jit.on()
+            bb:free()
+            assert.are.equal(1, calls)
         end)
     end)
 end)

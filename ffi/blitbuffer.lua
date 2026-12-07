@@ -2195,6 +2195,36 @@ function BB4_mt.__index:paintRectRGB32(x, y, w, h, color, setter)
     end
 end
 
+-- paintCircle & paintRoundedCorner helpers. Their loops compile poorly on some PocketBook devices (koreader/koreader#16486).
+local arc_src = ffi.new("uint8_t[4]")
+
+-- c as a pixel of bb (inverted if need be), and bb's bytes per pixel
+local function arcColor(bb, c)
+    if bb:getInverse() == 1 then c = c:invert() end
+    local bpp = bb:getBytesPerPixel()
+    if bpp >= 1 then
+        ffi.cast(bb.data, arc_src)[0]:set(c)
+        c = arc_src
+    end
+    return c, bpp
+end
+
+-- Set the pixel at physical (x, y), clamped
+local function arcPixel(bb, x, y, c, bpp)
+    if x < 0 or x >= bb.w or y < 0 or y >= bb.h then return end
+    if bpp < 1 then
+        -- BB4: nibbles aren't addressable
+        bb:getPixelP(x, y)[0]:set(c)
+    else
+        local p = ffi.cast(uint8pt, bb.data) + bb.stride*y + x*bpp
+        -- No loop: yet another one LuaJIT would give up on
+        p[0] = c[0]
+        if bpp > 1 then p[1] = c[1] end
+        if bpp > 2 then p[2] = c[2] end
+        if bpp > 3 then p[3] = c[3] end
+    end
+end
+
 --[[
 paint a circle onto this buffer
 
@@ -2210,6 +2240,11 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
     if w == nil then w = r end
     if w > r then w = r end
 
+    -- The shape is symmetric: draw it in physical coordinates
+    local bpp
+    c, bpp = arcColor(self, c)
+    center_x, center_y = self:getPhysicalCoordinates(center_x, center_y)
+
     -- for outer circle
     local x = 0
     local y = r
@@ -2223,10 +2258,10 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
 
     -- draw two axles
     for tmp_y = r, r2+1, -1 do
-        self:setPixelClamped(center_x+0, center_y+tmp_y, c)
-        self:setPixelClamped(center_x-0, center_y-tmp_y, c)
-        self:setPixelClamped(center_x+tmp_y, center_y+0, c)
-        self:setPixelClamped(center_x-tmp_y, center_y-0, c)
+        arcPixel(self, center_x+0, center_y+tmp_y, c, bpp)
+        arcPixel(self, center_x-0, center_y-tmp_y, c, bpp)
+        arcPixel(self, center_x+tmp_y, center_y+0, c, bpp)
+        arcPixel(self, center_x-tmp_y, center_y-0, c, bpp)
     end
 
     while x < y do
@@ -2254,21 +2289,21 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
         end
 
         for tmp_y = y, y2+1, -1 do
-            self:setPixelClamped(center_x+x, center_y+tmp_y, c)
-            self:setPixelClamped(center_x+tmp_y, center_y+x, c)
+            arcPixel(self, center_x+x, center_y+tmp_y, c, bpp)
+            arcPixel(self, center_x+tmp_y, center_y+x, c, bpp)
 
-            self:setPixelClamped(center_x+tmp_y, center_y-x, c)
-            self:setPixelClamped(center_x+x, center_y-tmp_y, c)
+            arcPixel(self, center_x+tmp_y, center_y-x, c, bpp)
+            arcPixel(self, center_x+x, center_y-tmp_y, c, bpp)
 
-            self:setPixelClamped(center_x-x, center_y-tmp_y, c)
-            self:setPixelClamped(center_x-tmp_y, center_y-x, c)
+            arcPixel(self, center_x-x, center_y-tmp_y, c, bpp)
+            arcPixel(self, center_x-tmp_y, center_y-x, c, bpp)
 
-            self:setPixelClamped(center_x-tmp_y, center_y+x, c)
-            self:setPixelClamped(center_x-x, center_y+tmp_y, c)
+            arcPixel(self, center_x-tmp_y, center_y+x, c, bpp)
+            arcPixel(self, center_x-x, center_y+tmp_y, c, bpp)
         end
     end
     if r == w then
-        self:setPixelClamped(center_x, center_y, c)
+        arcPixel(self, center_x, center_y, c, bpp)
     end
 end
 
@@ -2288,6 +2323,11 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
         if bw > r then
             bw = r
         end
+
+        -- The shape is symmetric: draw it in physical coordinates
+        local bpp
+        c, bpp = arcColor(self, c)
+        off_x, off_y, w, h = self:getPhysicalRect(off_x, off_y, w, h)
 
         -- for outer circle
         local x = 0
@@ -2325,17 +2365,17 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
             end
 
             for tmp_y = y, y2+1, -1 do
-                self:setPixelClamped((w-r)+off_x+x-1, (h-r)+off_y+tmp_y-1, c)
-                self:setPixelClamped((w-r)+off_x+tmp_y-1, (h-r)+off_y+x-1, c)
+                arcPixel(self, (w-r)+off_x+x-1, (h-r)+off_y+tmp_y-1, c, bpp)
+                arcPixel(self, (w-r)+off_x+tmp_y-1, (h-r)+off_y+x-1, c, bpp)
 
-                self:setPixelClamped((w-r)+off_x+tmp_y-1, (r)+off_y-x, c)
-                self:setPixelClamped((w-r)+off_x+x-1, (r)+off_y-tmp_y, c)
+                arcPixel(self, (w-r)+off_x+tmp_y-1, (r)+off_y-x, c, bpp)
+                arcPixel(self, (w-r)+off_x+x-1, (r)+off_y-tmp_y, c, bpp)
 
-                self:setPixelClamped((r)+off_x-x, (r)+off_y-tmp_y, c)
-                self:setPixelClamped((r)+off_x-tmp_y, (r)+off_y-x, c)
+                arcPixel(self, (r)+off_x-x, (r)+off_y-tmp_y, c, bpp)
+                arcPixel(self, (r)+off_x-tmp_y, (r)+off_y-x, c, bpp)
 
-                self:setPixelClamped((r)+off_x-tmp_y, (h-r)+off_y+x-1, c)
-                self:setPixelClamped((r)+off_x-x, (h-r)+off_y+tmp_y-1, c)
+                arcPixel(self, (r)+off_x-tmp_y, (h-r)+off_y+x-1, c, bpp)
+                arcPixel(self, (r)+off_x-x, (h-r)+off_y+tmp_y-1, c, bpp)
             end
         end
     end
