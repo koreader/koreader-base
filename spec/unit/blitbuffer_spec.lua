@@ -806,7 +806,10 @@ describe("Blitbuffer unit tests", function()
         local colors = {
             Blitbuffer.Color8(0x55),
             Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0xFF),
-            Blitbuffer.ColorRGB24(0x20, 0xA0, 0x60), -- neither: still set a pixel at a time
+            Blitbuffer.ColorRGB24(0x20, 0xA0, 0x60),
+            -- semi-transparent: their alpha is set as is, not blended
+            Blitbuffer.Color8A(0x33, 0x80),
+            Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0x7F),
         }
 
         -- A buffer of the type with every byte set from a fixed pattern
@@ -890,7 +893,7 @@ describe("Blitbuffer unit tests", function()
             end
         end)
 
-        it("should paint a circle a run at a time, not a pixel at a time", function()
+        it("should paint shapes without going through setPixelClamped", function()
             local bb = Blitbuffer.new(W, H, Blitbuffer.TYPE_BBRGB24)
             bb:setInverse(1)
             local calls = 0

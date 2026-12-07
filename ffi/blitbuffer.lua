@@ -2195,6 +2195,36 @@ function BB4_mt.__index:paintRectRGB32(x, y, w, h, color, setter)
     end
 end
 
+-- paintCircle & paintRoundedCorner helpers. Their loops compile poorly on some PocketBook devices (koreader/koreader#16486).
+local arc_src = ffi.new("uint8_t[4]")
+
+-- c as a pixel of bb (inverted if need be), and bb's bytes per pixel
+local function arcColor(bb, c)
+    if bb:getInverse() == 1 then c = c:invert() end
+    local bpp = bb:getBytesPerPixel()
+    if bpp >= 1 then
+        ffi.cast(bb.data, arc_src)[0]:set(c)
+        c = arc_src
+    end
+    return c, bpp
+end
+
+-- Set the pixel at physical (x, y), clamped
+local function arcPixel(bb, x, y, c, bpp)
+    if x < 0 or x >= bb.w or y < 0 or y >= bb.h then return end
+    if bpp < 1 then
+        -- BB4: nibbles aren't addressable
+        bb:getPixelP(x, y)[0]:set(c)
+    else
+        local p = ffi.cast(uint8pt, bb.data) + bb.stride*y + x*bpp
+        -- No loop: yet another one LuaJIT would give up on
+        p[0] = c[0]
+        if bpp > 1 then p[1] = c[1] end
+        if bpp > 2 then p[2] = c[2] end
+        if bpp > 3 then p[3] = c[3] end
+    end
+end
+
 --[[
 paint a circle onto this buffer
 
@@ -2210,6 +2240,11 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
     if w == nil then w = r end
     if w > r then w = r end
 
+    -- The shape is symmetric: draw it in physical coordinates
+    local bpp
+    c, bpp = arcColor(self, c)
+    center_x, center_y = self:getPhysicalCoordinates(center_x, center_y)
+
     -- for outer circle
     local x = 0
     local y = r
@@ -2221,16 +2256,13 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
     local y2 = r2
     local delta2 = 5/4 - r2
 
-    -- fill each run of pixels at once: per-pixel calls from loops LuaJIT can't compile get its
-    -- shared helpers blacklisted (koreader/koreader#16486)
-    local paintRun = ffi.istype(Color8, c) and self.paintRect or self.paintRectRGB32
-
     -- draw two axles
-    local n = r - r2
-    paintRun(self, center_x, center_y+r2+1, 1, n, c)
-    paintRun(self, center_x, center_y-r, 1, n, c)
-    paintRun(self, center_x+r2+1, center_y, n, 1, c)
-    paintRun(self, center_x-r, center_y, n, 1, c)
+    for tmp_y = r, r2+1, -1 do
+        arcPixel(self, center_x+0, center_y+tmp_y, c, bpp)
+        arcPixel(self, center_x-0, center_y-tmp_y, c, bpp)
+        arcPixel(self, center_x+tmp_y, center_y+0, c, bpp)
+        arcPixel(self, center_x-tmp_y, center_y-0, c, bpp)
+    end
 
     while x < y do
         -- decrease y if we are out of circle
@@ -2256,22 +2288,22 @@ function BB_mt.__index:paintCircle(center_x, center_y, r, c, w)
             end
         end
 
-        -- the pixels from y down to y2+1, in each octant
-        n = y - y2
-        paintRun(self, center_x+x, center_y+y2+1, 1, n, c)
-        paintRun(self, center_x+y2+1, center_y+x, n, 1, c)
+        for tmp_y = y, y2+1, -1 do
+            arcPixel(self, center_x+x, center_y+tmp_y, c, bpp)
+            arcPixel(self, center_x+tmp_y, center_y+x, c, bpp)
 
-        paintRun(self, center_x+y2+1, center_y-x, n, 1, c)
-        paintRun(self, center_x+x, center_y-y, 1, n, c)
+            arcPixel(self, center_x+tmp_y, center_y-x, c, bpp)
+            arcPixel(self, center_x+x, center_y-tmp_y, c, bpp)
 
-        paintRun(self, center_x-x, center_y-y, 1, n, c)
-        paintRun(self, center_x-y, center_y-x, n, 1, c)
+            arcPixel(self, center_x-x, center_y-tmp_y, c, bpp)
+            arcPixel(self, center_x-tmp_y, center_y-x, c, bpp)
 
-        paintRun(self, center_x-y, center_y+x, n, 1, c)
-        paintRun(self, center_x-x, center_y+y2+1, 1, n, c)
+            arcPixel(self, center_x-tmp_y, center_y+x, c, bpp)
+            arcPixel(self, center_x-x, center_y+tmp_y, c, bpp)
+        end
     end
     if r == w then
-        paintRun(self, center_x, center_y, 1, 1, c)
+        arcPixel(self, center_x, center_y, c, bpp)
     end
 end
 
@@ -2286,11 +2318,16 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
         cblitbuffer.BB_paint_rounded_corner(ffi.cast(P_BlitBuffer, self),
             off_x, off_y, w, h, bw, r, c:getColor8().a, anti_alias or 0)
     else
-        -- no anti-aliasing here, unlike blitbuffer.c
+        -- Could be optimized like in 'blitbuffer.c'
         r = min(r, h, w)
         if bw > r then
             bw = r
         end
+
+        -- The shape is symmetric: draw it in physical coordinates
+        local bpp
+        c, bpp = arcColor(self, c)
+        off_x, off_y, w, h = self:getPhysicalRect(off_x, off_y, w, h)
 
         -- for outer circle
         local x = 0
@@ -2302,13 +2339,6 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
         local x2 = 0
         local y2 = r2
         local delta2 = 5/4 - r2
-
-        -- fill each run of pixels at once, as in paintCircle
-        local paintRun = ffi.istype(Color8, c) and self.paintRect or self.paintRectRGB32
-
-        -- the corners' centers
-        local left, top = off_x+r, off_y+r
-        local right, bottom = off_x+w-r-1, off_y+h-r-1
 
         while x < y do
             -- decrease y if we are out of circle
@@ -2334,19 +2364,19 @@ function BB_mt.__index:paintRoundedCorner(off_x, off_y, w, h, bw, r, c, anti_ali
                 end
             end
 
-            -- the pixels from y down to y2+1, in each octant
-            local n = y - y2
-            paintRun(self, right+x, bottom+y2+1, 1, n, c)
-            paintRun(self, right+y2+1, bottom+x, n, 1, c)
+            for tmp_y = y, y2+1, -1 do
+                arcPixel(self, (w-r)+off_x+x-1, (h-r)+off_y+tmp_y-1, c, bpp)
+                arcPixel(self, (w-r)+off_x+tmp_y-1, (h-r)+off_y+x-1, c, bpp)
 
-            paintRun(self, right+y2+1, top-x, n, 1, c)
-            paintRun(self, right+x, top-y, 1, n, c)
+                arcPixel(self, (w-r)+off_x+tmp_y-1, (r)+off_y-x, c, bpp)
+                arcPixel(self, (w-r)+off_x+x-1, (r)+off_y-tmp_y, c, bpp)
 
-            paintRun(self, left-x, top-y, 1, n, c)
-            paintRun(self, left-y, top-x, n, 1, c)
+                arcPixel(self, (r)+off_x-x, (r)+off_y-tmp_y, c, bpp)
+                arcPixel(self, (r)+off_x-tmp_y, (r)+off_y-x, c, bpp)
 
-            paintRun(self, left-y, bottom+x, n, 1, c)
-            paintRun(self, left-x, bottom+y2+1, 1, n, c)
+                arcPixel(self, (r)+off_x-tmp_y, (h-r)+off_y+x-1, c, bpp)
+                arcPixel(self, (r)+off_x-x, (h-r)+off_y+tmp_y-1, c, bpp)
+            end
         end
     end
 end
