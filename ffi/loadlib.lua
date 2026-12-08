@@ -182,6 +182,46 @@ elseif ffi.os == "OSX" then
     lib_basic_format = "lib%s.dylib"
     -- Versioned: libz.1.dylib
     lib_version_format = "lib%s.%s.dylib"
+elseif ffi.os == "Windows" then
+    -- Windows' default DLL search order includes the application directory but
+    -- *not* our `libs/` sub-directory. Since every staged DLL imports its
+    -- siblings from there, we have to add `libs/` to the search path once, up
+    -- front, or `LoadLibrary` fails on the first transitive import. The CWD is
+    -- the release directory (koreader.lua chdir's there), so a relative path
+    -- works just as well as an absolute one.
+    ffi.cdef[[
+int __attribute__((stdcall)) SetDllDirectoryA(const char *PathName);
+]]
+    ffi.C.SetDllDirectoryA("libs")
+    -- KOReader's win32 release stages every native library, versioned
+    -- (`libcrypto-57.dll`) or not (`libz.dll`), flat in `libs/`, and the CWD
+    -- is the release directory (koreader.lua chdir's there), so a relative
+    -- searchpath works.
+    lib_search_path = "libs/?"
+    -- Unversioned: libz.dll
+    lib_basic_format = "lib%s.dll"
+    -- Versioned: libcrypto-57.dll (libtool/MinGW style)
+    lib_version_format = "lib%s-%s.dll"
+    if not monolibtic then
+        -- KOReader Lua modules are built with the Unix `.so` suffix
+        -- (koreader_targets.cmake hardcodes SUFFIX .so) even though the
+        -- files are PE DLLs, and the default cpath doesn't cover `libs/?.so`.
+        table.insert(package.loaders, function (modulename)
+            if modulename:sub(1, 17) ~= "libs/libkoreader-" then
+                return
+            end
+            -- "libs/libkoreader-xxx" -> "libs/libkoreader-xxx.so"
+            for _, ext in ipairs({ ".so", ".dll" }) do
+                local path = modulename .. ext
+                local probe = io.open(path, "rb")
+                if probe then
+                    probe:close()
+                    log(string.format("package.loadlib: %s [%s]", path, modulename))
+                    return package.loadlib(path, "luaopen_" .. modulename:sub(18))
+                end
+            end
+        end)
+    end
 end
 
 log("lib_search_path: " .. lib_search_path)
