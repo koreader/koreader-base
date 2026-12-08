@@ -100,6 +100,14 @@ declare_koreader_target(
     VISIBILITY hidden
 )
 
+# crengine's LVColorDrawBuf layout and scanline orientation change under QT_GL
+# (see crengine/CMakeLists.txt), and cre.cpp instantiates it directly, so this
+# target must see the same definition the static library was built with.
+function(setup_koreader_cre)
+    if(WIN32)
+        target_compile_definitions(koreader-cre PRIVATE QT_GL)
+    endif()
+endfunction()
 # koreader-djvu
 declare_koreader_target(
     koreader-djvu TYPE monolibtic
