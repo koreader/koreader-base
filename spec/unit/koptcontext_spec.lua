@@ -224,4 +224,91 @@ describe("KOPTContext module", function()
             new_kc:free()
         end)
     end)
+    describe("panel detection", function()
+        -- (the methods: the detection has its own tests, see paneldetection_spec.lua)
+        -- a white page, with two framed panels one above the other and a drawing in each, or empty
+        local function newPage(empty)
+            local kc = KOPTContext.new()
+            k2pdfopt.bmp_init(kc.src)
+            kc.src.width, kc.src.height, kc.src.bpp = 800, 1200, 8
+            k2pdfopt.bmp_alloc(kc.src)
+            ffi.fill(kc.src.data, 800 * 1200, 255)
+            local function fill(x, y, w, h)
+                for yy = y, y + h - 1 do
+                    ffi.fill(kc.src.data + yy * 800 + x, w, 0)
+                end
+            end
+            for _, y in ipairs(empty and {} or { 40, 620 }) do
+                fill(40, y, 720, 3)
+                fill(40, y + 537, 720, 3)
+                fill(40, y, 3, 540)
+                fill(757, y, 3, 540)
+                for i = 1, 6 do
+                    fill(40 + 90 * i, y + 108, 2, 324)
+                end
+            end
+            return kc
+        end
+        local function isAround(panel, x, y, w, h)
+            return math.abs(panel.x - x) <= 6 and math.abs(panel.y - y) <= 6
+                and math.abs(panel.x + panel.w - x - w) <= 6 and math.abs(panel.y + panel.h - y - h) <= 6
+        end
+        -- a double page of a book of upright pages, 1600 x 1130: a framed picture across both pages, lines
+        -- across it, and down the fold the white seam where the two pages meet, 12 px wide
+        local function newSpread()
+            local kc = KOPTContext.new()
+            k2pdfopt.bmp_init(kc.src)
+            kc.src.width, kc.src.height, kc.src.bpp = 1600, 1130, 8
+            k2pdfopt.bmp_alloc(kc.src)
+            ffi.fill(kc.src.data, 1600 * 1130, 255)
+            local function fill(x, y, w, h, value)
+                for yy = y, y + h - 1 do
+                    ffi.fill(kc.src.data + yy * 1600 + x, w, value)
+                end
+            end
+            fill(60, 60, 1480, 3, 0)
+            fill(60, 1067, 1480, 3, 0)
+            fill(60, 60, 3, 1010, 0)
+            fill(1537, 60, 3, 1010, 0)
+            for y = 300, 800, 100 do
+                fill(200, y, 1200, 2, 0)
+            end
+            fill(794, 0, 12, 1130, 255)
+            return kc
+        end
+
+        it("should give the panels of a page", function()
+            local kc = newPage()
+            local panels = kc:getAllPanelsFromPage()
+            kc:free()
+            assert.are.equal(2, #panels)
+            table.sort(panels, function(a, b) return a.y < b.y end)
+            assert.is_true(isAround(panels[1], 40, 40, 720, 540) and isAround(panels[2], 40, 620, 720, 540))
+        end)
+        it("should give no panels for an empty page, or without a page", function()
+            local kc = newPage(true)
+            assert.is_nil(kc:getAllPanelsFromPage())
+            kc:free()
+            kc = KOPTContext.new()
+            assert.is_nil(kc:getAllPanelsFromPage())
+            kc:free()
+        end)
+        it("should give the panel at a position", function()
+            local kc = newPage()
+            assert.is_true(isAround(kc:getPanelFromPage({ x = 400, y = 900 }), 40, 620, 720, 540))
+            -- in the gutter
+            assert.is_nil(kc:getPanelFromPage({ x = 400, y = 600 }))
+            kc:free()
+        end)
+        it("should give the profile of the book to the detection", function()
+            -- (the double page is shown whole with the profile, cut in two halves at its seam without it)
+            local profile = { page_aspect = 0.707 }
+            local kc = newSpread()
+            assert.is_nil(kc:getAllPanelsFromPage(nil, profile))
+            assert.is_nil(kc:getPanelFromPage({ x = 400, y = 500 }, profile))
+            assert.are.equal(2, #kc:getAllPanelsFromPage())
+            assert.is_true(isAround(kc:getPanelFromPage({ x = 400, y = 500 }), 60, 60, 734, 1010))
+            kc:free()
+        end)
+    end)
 end)
