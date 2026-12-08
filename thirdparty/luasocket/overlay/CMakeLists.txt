@@ -24,8 +24,11 @@ if(APPLE)
 elseif(LINUX)
     target_sources(luasocket PRIVATE src/usocket.c)
 elseif(WIN32)
-    # TODO
-    message(FATAL_ERROR "Windows is not supported")
+    # Winsock backend (socket.h picks wsocket.h under _WIN32); mirrors
+    # upstream's `mingw` makefile platform: -DWINVER=0x0501 + -lws2_32.
+    target_sources(luasocket PRIVATE src/wsocket.c)
+    target_compile_definitions(luasocket PRIVATE WINVER=0x0501)
+    target_link_libraries(luasocket PUBLIC ws2_32)
 endif()
 target_link_libraries(luasocket PRIVATE PkgConfig::LuaJIT)
 

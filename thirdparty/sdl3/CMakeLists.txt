@@ -46,7 +46,13 @@ list(APPEND BUILD_CMD COMMAND ninja)
 
 list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 
-append_shared_lib_install_commands(INSTALL_CMD SDL3 VERSION 0)
+# On Windows SDL3 sets PREFIX "" -> the DLL is literally SDL3.dll, which
+# set_libname (always prepends "lib") cannot express.
+if(WIN32)
+    append_binary_install_command(INSTALL_CMD ${STAGING_DIR}/bin/SDL3.dll DESTINATION ${OUTPUT_DIR}/libs)
+else()
+    append_shared_lib_install_commands(INSTALL_CMD SDL3 VERSION 0)
+endif()
 
 external_project(
     DOWNLOAD URL 52746752ea700bb59e4d9f94d94f651a

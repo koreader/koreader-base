@@ -103,7 +103,54 @@ extract_archive() { (
     mkdir "${sourcedir}.tmp" || return 1
     oldpwd="${PWD}"
     cd "${sourcedir}.tmp"
-    '@CMAKE_COMMAND@' -E tar xf "${archive}" || return 1
+    # win32 host: `cmake -E tar` (libarchive) aborts on symlink members
+    # when the host refuses to create them (no Windows Developer Mode).
+    # Complete the extraction with Python instead: any regular member
+    # that did not make it to disk is (re)extracted, and symlink/hardlink
+    # members are emulated the way MSYS2's own `ln -s` falls back, i.e.
+    # plain copies of their targets (dangling links become text files).
+    if ! '@CMAKE_COMMAND@' -E tar xf "${archive}"; then
+        python3 - "${archive}" <<'PYFIX' || return 1
+import os, shutil, stat, sys, tarfile
+
+def fix_mode(path, mode):
+    try:
+        os.chmod(path, stat.S_IMODE(mode))
+    except OSError:
+        pass
+
+def emu_link(link, target):
+    if os.path.lexists(link):
+        return
+    parent = os.path.dirname(link) or '.'
+    os.makedirs(parent, exist_ok=True)
+    if os.path.isfile(target):
+        shutil.copyfile(target, link)
+        fix_mode(link, os.stat(target).st_mode)
+    elif os.path.isdir(target):
+        shutil.copytree(target, link)
+    else:
+        with open(link, 'w') as fh:
+            fh.write(target)
+
+with tarfile.open(sys.argv[1]) as tf:
+    for m in tf.getmembers():
+        name = os.path.normpath(m.name)
+        if os.path.isabs(name) or name.startswith('..'):
+            continue
+        if m.isdir():
+            os.makedirs(name, exist_ok=True)
+        elif m.issym():
+            emu_link(name, os.path.normpath(os.path.join(os.path.dirname(name), m.linkname)))
+        elif m.islnk():
+            emu_link(name, os.path.normpath(m.linkname))
+        elif m.isfile():
+            if not os.path.lexists(name):
+                with tf.extractfile(m) as fh, open(name, 'wb') as out:
+                    shutil.copyfileobj(fh, out)
+            fix_mode(name, m.mode)
+PYFIX
+    fi
     case "${archive}" in
         # Luarocks source rock, no root dir.
         *.src.rock) root='' ;;

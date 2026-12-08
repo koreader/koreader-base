@@ -1,0 +1,40 @@
+KOReader win32 port: we always build libdjvu as a static library, but the public
+headers unconditionally decorate their API with __declspec(dllimport) on _WIN32
+unless the corresponding *_EXPORT symbol is set. That breaks the static build
+itself ("definition of static data member of dllimport-ed class", "definition is
+marked dllimport") and every consumer that includes the installed headers.
+Neuter the import branches instead.
+
+--- a/libdjvu/DjVuGlobal.h	2026-12-08 08:21:59.328810800 +0200
++++ b/libdjvu/DjVuGlobal.h	2026-12-08 08:21:59.362216300 +0200
+@@ -75,7 +75,7 @@
+ #  ifdef DJVUAPI_EXPORT
+ #   define DJVUAPI __declspec(dllexport)
+ #  else
+-#   define DJVUAPI __declspec(dllimport)
++#   define DJVUAPI /**/
+ #  endif
+ # endif
+ #endif
+--- a/libdjvu/ddjvuapi.h	2026-12-08 08:20:59.726237600 +0200
++++ b/libdjvu/ddjvuapi.h	2026-12-08 08:20:59.759845700 +0200
+@@ -73,7 +73,7 @@
+ #  ifdef DDJVUAPI_EXPORT
+ #   define DDJVUAPI __declspec(dllexport)
+ #  else
+-#   define DDJVUAPI __declspec(dllimport)
++#   define DDJVUAPI /**/
+ #  endif
+ # endif
+ #endif
+--- a/libdjvu/miniexp.h	2026-12-08 08:20:59.796100200 +0200
++++ b/libdjvu/miniexp.h	2026-12-08 08:20:59.831196300 +0200
+@@ -31,7 +31,7 @@
+ #  ifdef MINILISPAPI_EXPORT
+ #   define MINILISPAPI __declspec(dllexport)
+ #  else
+-#   define MINILISPAPI __declspec(dllimport)
++#   define MINILISPAPI /**/
+ #  endif
+ # endif
+ #endif

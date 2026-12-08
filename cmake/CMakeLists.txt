@@ -185,6 +185,10 @@ if(NOT DEFINED CACHE{LIBC_TYPE})
         set(LIBC_TYPE Bionic CACHE INTERNAL "libc type")
     elseif(APPLE)
         set(LIBC_TYPE macOS CACHE INTERNAL "libc type")
+    elseif(WIN32)
+        # mingw-w64 targets the UCRT; its headers have no glibc-style `features.h`,
+        # so the detection below cannot run for Windows targets.
+        set(LIBC_TYPE UCRT CACHE INTERNAL "libc type")
     else()
         execute_process(COMMAND ${CMAKE_C_COMPILER} -E -P ${CMAKE_CURRENT_SOURCE_DIR}/libc_type_check.c RESULT_VARIABLE RET OUTPUT_VARIABLE OUT OUTPUT_STRIP_TRAILING_WHITESPACE)
         if(NOT RET EQUAL 0 OR NOT OUT MATCHES "(^|\n)libc_type=([A-Za-z]+)$")

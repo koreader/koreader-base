@@ -4,6 +4,12 @@ if(NOT MONOLIBTIC)
     list(APPEND PATCH_CMD COMMAND ${ISED} "\$p" -e "\$s|.*|include(${CMAKE_PATCH_FILE})|" lib/CMakeLists.txt)
 endif()
 
+list(APPEND PATCH_FILES
+    dead-win32-ansi.patch
+    win32-link.patch
+    dead-date-helpers.patch
+)
+
 list(APPEND CMAKE_ARGS
     -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
     -DBUILD_SHARED_LIBS=$<NOT:$<BOOL:${MONOLIBTIC}>>
@@ -23,6 +29,7 @@ endif()
 external_project(
     DOWNLOAD GIT 64aa9ccfcd55921c596458cb8a7197339d5f32c3
     https://github.com/koreader/libk2pdfopt.git
+    PATCH_FILES ${PATCH_FILES}
     PATCH_COMMAND ${PATCH_CMD}
     CMAKE_ARGS ${CMAKE_ARGS}
     SOURCE_SUBDIR lib

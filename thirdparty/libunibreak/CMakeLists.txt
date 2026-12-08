@@ -14,7 +14,12 @@ list(APPEND BUILD_CMD COMMAND make)
 list(APPEND INSTALL_CMD COMMAND make install)
 
 if(NOT MONOLIBTIC)
-    set(LIB_SPEC unibreak VERSION 7)
+    if(WIN32)
+        # libtool embeds the major version in Windows DLL names (libunibreak-7.dll).
+        set(LIB_SPEC unibreak-7)
+    else()
+        set(LIB_SPEC unibreak VERSION 7)
+    endif()
     if(APPLE)
         append_shared_lib_fix_commands(INSTALL_CMD ${LIB_SPEC} ID)
     endif()

@@ -1,0 +1,15 @@
+KOReader win32 port: willuslib disabled the ansi_parse implementation and the ansi_on/ansi_buffer
+statics with #if 0, but avprintf still references them under an enabled #ifdef WIN32
+branch. Disable that dead branch (falls through to plain vfprintf, as on POSIX).
+
+--- a/willuslib/ansi.c
++++ b/willuslib/ansi.c
+@@ -324,7 +324,7 @@
+     {
+     int     status;
+ 
+-#ifdef WIN32
++#if 0 && defined(WIN32) // win32-port: ansi_parse/ansi_buffer implementation is #if 0 disabled
+     if (wsys_win32_api())
+         {
+         status=vsprintf(ansi_buffer,fmt,args);

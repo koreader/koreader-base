@@ -19,6 +19,9 @@ ifeq ($(CURRENT_OS), Darwin)
   CURRENT_OS := darwin
 else ifeq ($(CURRENT_OS), Linux)
   CURRENT_OS := linux
+else ifneq (,$(filter MINGW% MSYS_NT-%,$(CURRENT_OS)))
+  # MSYS2-family shells (UCRT64/MINGW64/CLANG64 & co. report MINGW*_NT-*, the MSYS shell reports MSYS_NT-*)
+  CURRENT_OS := windows
 else
   $(warning unsupported operating system: $(CURRENT_OS))
 endif
@@ -619,12 +622,13 @@ ifndef DARWIN
   #       (Assuming no LD_LIBRARY_PATH are set, since the search order is basically RPATH -> LD_LIBRARY_PATH -> RUNPATH).
   #       c.f., https://github.com/koreader/koreader-base/pull/1638#issuecomment-1636725691
   #       And https://bugs.launchpad.net/ubuntu/+source/eglibc/+bug/1253638/comments/5 for a nice recap.
-  ifndef ANDROID
+  ifeq (,$(or $(ANDROID),$(WIN32)))
     LDFLAGS += -Wl,@$(abspath $(KOR_BASE)/origin.ldflags)
   endif
   # No code we build should need an executable stack, so disable
   # it explicitly to avoid issues on some systems (e.g. Gentoo).
-  ifndef ANDROID
+  # NOTE: ELF-only; Windows (PE/COFF) ld rejects `-z noexecstack`.
+  ifeq (,$(or $(ANDROID),$(WIN32)))
     LDFLAGS += -Wl,-z,noexecstack
   endif
   # In monolibtic mode on Android, we can statically link the STL.
@@ -1021,7 +1025,7 @@ else
 MESON_CROSS_TOOLCHAIN = $(CMAKE_DIR)/meson_cross_toolchain.ini
 MESON_HOST_TOOLCHAIN = $(CMAKE_DIR)/meson_host_toolchain.ini
 
-MESON_CROSS_SYSTEM = $(if $(ANDROID),android,linux)
+MESON_CROSS_SYSTEM = $(if $(ANDROID),android,$(if $(WIN32),windows,linux))
 ifneq (,$(filter aarch64-%,$(TARGET_MACHINE)))
   MESON_CROSS_CPU_FAMILY = aarch64
 else ifneq (,$(filter arm-% armv7a-%,$(TARGET_MACHINE)))

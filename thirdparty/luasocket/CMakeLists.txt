@@ -54,8 +54,14 @@ append_install_commands(INSTALL_CMD libluasocket.a DESTINATION ${STAGING_DIR}/li
 if(MONOLIBTIC)
     append_install_commands(INSTALL_CMD mcore.a score.a DESTINATION ${STAGING_DIR}/lib)
 else()
-    append_binary_install_command(INSTALL_CMD score.so DESTINATION common/socket)
-    append_binary_install_command(INSTALL_CMD mcore.so DESTINATION common/mime)
+    # CMake MODULE targets on MinGW are <name>.dll, not <name>.so.
+    if(WIN32)
+        set(MOD_EXT dll)
+    else()
+        set(MOD_EXT so)
+    endif()
+    append_binary_install_command(INSTALL_CMD score.${MOD_EXT} DESTINATION common/socket)
+    append_binary_install_command(INSTALL_CMD mcore.${MOD_EXT} DESTINATION common/mime)
 endif()
 
 external_project(

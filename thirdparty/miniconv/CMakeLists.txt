@@ -1,6 +1,9 @@
 list(APPEND PATCH_FILES
     iconv-proto-compat.patch
     miniconv-config.patch
+    # C99 `restrict` is not a C++ keyword; strict-mode C++ consumers
+    # (djvulibre) choke on the prototype. Use the GCC spelling instead.
+    restrict-cxx.patch
 )
 
 list(APPEND PATCH_CMD COMMAND rm config.h)

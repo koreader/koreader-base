@@ -15,6 +15,10 @@ list(APPEND BUILD_CMD COMMAND ninja)
 
 if(MONOLIBTIC)
     append_install_commands(INSTALL_CMD libkoreader-lfs.a DESTINATION ${STAGING_DIR}/lib)
+elseif(WIN32)
+    # MinGW cmake projects produce libkoreader-lfs.dll, not the .so
+    # the generic wrapper hardcodes.
+    append_binary_install_command(INSTALL_CMD libkoreader-lfs.dll DESTINATION libs)
 else()
     append_binary_install_command(INSTALL_CMD libkoreader-lfs.so DESTINATION libs)
 endif()

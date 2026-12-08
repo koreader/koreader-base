@@ -33,6 +33,10 @@ list(APPEND CMAKE_ARGS
     -DBUILD_SHARED_LIBS=$<NOT:$<BOOL:${MONOLIBTIC}>>
     # Project options.
     -DBUILD_PROG=FALSE
+    # win32 cross: upstream defaults SW_BUILD=ON under WIN32, which demands
+    # stumblerroot's `sw` package manager. Force the pkg-config/find_path
+    # detection branch used on every other platform.
+    -DSW_BUILD=FALSE
     -DSTRICT_CONF=TRUE
     # Yes please.
     -DENABLE_PNG=TRUE
@@ -50,7 +54,22 @@ list(APPEND BUILD_CMD COMMAND ninja)
 list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 
 if(NOT MONOLIBTIC)
-    append_shared_lib_install_commands(INSTALL_CMD leptonica VERSION 6)
+    if(WIN32)
+        # Upstream forces SUFFIX "-${PROJECT_VERSION}${CMAKE_SHARED_LIBRARY_SUFFIX}"
+        # under MINGW (src/CMakeLists.txt), so the DLL is libleptonica-1.87.0.dll
+        # and the import library records that exact name; it must be kept verbatim.
+        set(LIB_SPEC leptonica-1.87.0)
+    else()
+        set(LIB_SPEC leptonica VERSION 6)
+    endif()
+    append_shared_lib_install_commands(INSTALL_CMD ${LIB_SPEC})
+endif()
+
+if(WIN32)
+    # Upstream renames the pkg-config file to lept_$<CONFIG>.pc under WIN32
+    # (CMakeLists.txt l.328-330), which breaks pkg_check_modules(Leptonica lept)
+    # in libk2pdfopt. Keep the portable name.
+    list(APPEND PATCH_CMD COMMAND sed -i [[s|lept_\$<CONFIG>\.pc|lept.pc|]] CMakeLists.txt)
 endif()
 
 external_project(
@@ -59,6 +78,7 @@ external_project(
     DOWNLOAD URL 1f66c425c270e9793982289e1ff9634a
     https://github.com/DanBloomberg/leptonica/archive/refs/tags/1.87.0.tar.gz
     PATCH_FILES ${PATCH_FILES}
+    PATCH_COMMAND ${PATCH_CMD}
     CMAKE_ARGS ${CMAKE_ARGS}
     BUILD_COMMAND ${BUILD_CMD}
     INSTALL_COMMAND ${INSTALL_CMD}

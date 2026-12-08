@@ -62,7 +62,12 @@ list(APPEND BUILD_CMD COMMAND ninja)
 list(APPEND INSTALL_CMD COMMAND ${MESON_INSTALL})
 
 if(NOT MONOLIBTIC)
-    set(LIB_SPEC harfbuzz VERSION 0)
+    if(WIN32)
+        # meson embeds the major version in Windows DLL names (libharfbuzz-0.dll).
+        set(LIB_SPEC harfbuzz-0)
+    else()
+        set(LIB_SPEC harfbuzz VERSION 0)
+    endif()
     if(APPLE)
         append_shared_lib_fix_commands(INSTALL_CMD ${LIB_SPEC} ID)
     endif()

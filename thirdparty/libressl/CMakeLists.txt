@@ -21,8 +21,15 @@ list(APPEND BUILD_CMD COMMAND ninja)
 list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 
 if(NOT MONOLIBTIC)
-    append_shared_lib_install_commands(INSTALL_CMD crypto VERSION 57)
-    append_shared_lib_install_commands(INSTALL_CMD ssl VERSION 60)
+    if(WIN32)
+        # libressl bakes its ABI version into the DLL basename (libcrypto-57.dll),
+        # which is also the name import tables reference; set_libname cannot know that.
+        append_binary_install_command(INSTALL_CMD ${STAGING_DIR}/bin/libcrypto-57.dll DESTINATION ${OUTPUT_DIR}/libs)
+        append_binary_install_command(INSTALL_CMD ${STAGING_DIR}/bin/libssl-60.dll DESTINATION ${OUTPUT_DIR}/libs)
+    else()
+        append_shared_lib_install_commands(INSTALL_CMD crypto VERSION 57)
+        append_shared_lib_install_commands(INSTALL_CMD ssl VERSION 60)
+    endif()
 endif()
 
 external_project(

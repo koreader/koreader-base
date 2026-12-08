@@ -16,6 +16,12 @@ list(APPEND BUILD_CMD COMMAND ninja)
 list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 
 if(NOT MONOLIBTIC)
+    if(WIN32)
+        # lunasvg's install(TARGETS) lacks a RUNTIME clause -> cmake --install
+        # only places the import lib in lib/, never the DLL. Pre-stage it from
+        # the build tree so the regular staging/bin -> libs/ step finds it.
+        append_install_commands(INSTALL_CMD ${CMAKE_CURRENT_BINARY_DIR}/build/liblunasvg.dll DESTINATION ${STAGING_DIR}/bin)
+    endif()
     append_shared_lib_install_commands(INSTALL_CMD lunasvg)
 endif()
 

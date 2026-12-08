@@ -1,0 +1,11 @@
+--- a/willuslib/wfile.c
++++ b/willuslib/wfile.c
+@@ -791,7 +791,7 @@
+ #endif
+     }
+ 
+-#if 0
++#if 1
+ 
+ int wfile_saved_during_daylight_savings(char *filename)
+ 

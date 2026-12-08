@@ -94,7 +94,21 @@ if(NOT SKIP_LUAJIT_BIN)
     append_binary_install_command(INSTALL_CMD ${STAGING_DIR}/bin/luajit)
 endif()
 
-if(USE_LUAJIT_LIB)
+if(WIN32)
+    # LuaJIT's Windows build produces lua51.dll + libluajit-5.1.dll.a, which
+    # its POSIX-oriented `make install` silently skips (it only tests for
+    # libluajit.a/.so). Install them by hand; the import library records the
+    # exact DLL name, so it must be kept verbatim (and note: no `lib` prefix,
+    # which append_shared_lib_install_commands cannot express).
+    list(APPEND INSTALL_CMD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SOURCE_DIR}/src/lua51.dll ${STAGING_DIR}/bin/lua51.dll
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SOURCE_DIR}/src/libluajit-5.1.dll.a ${STAGING_DIR}/lib/libluajit-5.1.dll.a
+    )
+endif()
+
+if(WIN32)
+    append_binary_install_command(INSTALL_CMD ${STAGING_DIR}/bin/lua51.dll DESTINATION ${OUTPUT_DIR}/libs)
+elseif(USE_LUAJIT_LIB)
     append_shared_lib_install_commands(INSTALL_CMD luajit)
 else()
     # Prevent LUA modules from linking with the LuaJIT library.

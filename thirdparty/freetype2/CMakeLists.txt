@@ -13,7 +13,13 @@ list(APPEND BUILD_CMD COMMAND ninja)
 list(APPEND INSTALL_CMD COMMAND ${MESON_INSTALL})
 
 if(NOT MONOLIBTIC)
-    set(LIB_SPEC freetype VERSION 6)
+    if(WIN32)
+        # meson embeds the major version in Windows DLL names
+        # (libfreetype-6.dll), unlike the CMake-based projects.
+        set(LIB_SPEC freetype-6)
+    else()
+        set(LIB_SPEC freetype VERSION 6)
+    endif()
     if(APPLE)
         append_shared_lib_fix_commands(INSTALL_CMD ${LIB_SPEC} ID)
     endif()

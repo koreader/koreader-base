@@ -23,6 +23,9 @@ list(APPEND PATCH_FILES
     svg_font_size.patch
     # Open font files from @font-face css rules
     font_face.patch
+    # MinGW defines MSVC's _M_* target macros without enabling SSE4.1; require
+    # the actual feature macro on GCC so the smmintrin paths stay out.
+    mingw-sse41.patch
 )
 
 # Remove unnecessary vendored thirdparty libraries.
@@ -80,7 +83,7 @@ if(ANDROID AND CHOST MATCHES "^armv7a-.*")
 endif()
 
 set(MAKE_CMD
-    make -C ${SOURCE_DIR}
+    make -j8 -C ${SOURCE_DIR}
     # Compilation flags.
     AR=${AR}
     CC=${CC}

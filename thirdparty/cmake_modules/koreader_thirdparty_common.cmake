@@ -38,7 +38,10 @@ function(set_libname VAR NAME)
         elseif(APPLE)
             list(INSERT NAME 1 .${_VERSION})
         elseif(WIN32)
-            list(INSERT NAME 1 -${_VERSION})
+            # No versioning on Windows: CMake leaves DLL file names
+            # untouched by VERSION/SOVERSION (zlib builds libz.dll, not
+            # libz-1.dll), and PE loaders resolve names via import libs
+            # anyway.
         else()
             list(APPEND NAME .${_VERSION})
         endif()
@@ -92,7 +95,13 @@ endfunction()
 
 function(append_shared_lib_install_commands CMD_LIST)
     set_libname(LIB ${ARGN})
-    append_binary_install_command(${CMD_LIST} ${STAGING_DIR}/lib/${LIB} DESTINATION ${OUTPUT_DIR}/libs)
+    if(WIN32)
+        # DLLs are runtime artifacts: cmake (GNUInstallDirs) and meson
+        # (--bindir=bin) both install them to staging/bin, not lib.
+        append_binary_install_command(${CMD_LIST} ${STAGING_DIR}/bin/${LIB} DESTINATION ${OUTPUT_DIR}/libs)
+    else()
+        append_binary_install_command(${CMD_LIST} ${STAGING_DIR}/lib/${LIB} DESTINATION ${OUTPUT_DIR}/libs)
+    endif()
     set(${CMD_LIST} ${${CMD_LIST}} PARENT_SCOPE)
 endfunction()
 
