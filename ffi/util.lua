@@ -32,6 +32,7 @@ typedef struct _FILETIME {
 } FILETIME, *PFILETIME;
 
 void GetSystemTimeAsFileTime(FILETIME*);
+void Sleep(DWORD dwMilliseconds);
 DWORD GetFullPathNameA(
     LPCSTR lpFileName,
     DWORD nBufferLength,
