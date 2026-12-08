@@ -39,7 +39,7 @@ DWORD GetFullPathNameA(
     LPSTR *lpFilePart
 );
 LPTSTR PathFindFileNameA(LPCSTR lpszPath);
-BOOL PathRemoveFileSpec(LPTSTR pszPath);
+BOOL PathRemoveFileSpecA(LPTSTR pszPath);
 UINT GetACP(void);
 int MultiByteToWideChar(
     UINT CodePage,
@@ -206,7 +206,7 @@ if ffi.os == "Windows" then
         so we need to make a copy.
         --]]
         local path = ffi.new("char[?]", #in_path + 1, in_path)
-        if C.PathRemoveFileSpec(path) then
+        if C.PathRemoveFileSpecA(path) then
             return ffi.string(path)
         else
             return path

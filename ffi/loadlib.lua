@@ -97,7 +97,27 @@ local function findlib(...)
     if path then
         return path
     end
-    return findlib(select(3, ...))
+    -- Windows has no `libfoo.dll.3`/`libfoo-3.dll` symlinks, so a build that
+    -- does not embed the SOVER in the DLL name (e.g. libutf8proc.dll, where
+    -- upstream only promises `utf8proc 3`) still has to be found. Only try the
+    -- unversioned name on Windows, so we keep the strict versioned lookup
+    -- everywhere else (a wrong-ABI fallback is much worse than a hard error).
+    if version and ffi.os == "Windows" then
+        path = package.searchpath(libname(name), lib_search_path, "/", "/")
+        if path then
+            return path
+        end
+    end
+    local next_path = findlib(select(3, ...))
+    if next_path then
+        return next_path
+    end
+    -- A handful of Windows ports ship a DLL without the `lib` prefix (e.g.
+    -- the official SDL3 build is literally `SDL3.dll`, not `libSDL3.dll`).
+    -- Probe the bare name as a last resort so we do not have to rename it.
+    if ffi.os == "Windows" then
+        return package.searchpath(name .. ".dll", lib_search_path, "/", "/")
+    end
 end
 
 local ffi_load = ffi.load

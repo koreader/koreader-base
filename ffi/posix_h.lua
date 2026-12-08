@@ -12,7 +12,7 @@ elseif ffi.os == "Linux" then
 else
     platform_str = ffi.os:lower() .. "_" .. ffi.arch
 end
-local platform = ({ android_arm=0x1, android_arm64=0x2, android_x64=0x4, android_x86=0x8, linux_gnu_arm=0x10, linux_gnu_arm64=0x20, linux_gnu_x64=0x40, linux_gnu_x86=0x80, linux_musl_arm=0x100, linux_musl_arm64=0x200, linux_musl_x64=0x400, linux_musl_x86=0x800, macos=0x1000 })[platform_str]
+local platform = ({ android_arm=0x1, android_arm64=0x2, android_x64=0x4, android_x86=0x8, linux_gnu_arm=0x10, linux_gnu_arm64=0x20, linux_gnu_x64=0x40, linux_gnu_x86=0x80, linux_musl_arm=0x100, linux_musl_arm64=0x200, linux_musl_x64=0x400, linux_musl_x86=0x800, macos=0x1000, windows_x64=0x2000 })[platform_str]
 if not platform then
     error("unsupported platform: " .. platform_str)
 end
@@ -25,7 +25,7 @@ if ffi.os == "Linux" then
     pcall(ffi.load, "rt.so.1", true)
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ static const unsigned EAGAIN = 11; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ static const unsigned EAGAIN = 35; ]]
@@ -41,6 +41,8 @@ if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gn
 ffi.cdef[[ static const unsigned ENOSYS = 38; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ static const unsigned ENOSYS = 78; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ static const unsigned ENOSYS = 40; ]]
 end
 
 ffi.cdef[[
@@ -52,19 +54,42 @@ if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gn
 ffi.cdef[[
 static const unsigned ETIME = 62;
 static const unsigned ETIMEDOUT = 110;
-static const unsigned O_APPEND = 1024;
+]]
+elseif --[[ macos ]] platform == 0x1000 then
+ffi.cdef[[
+static const unsigned ETIME = 101;
+static const unsigned ETIMEDOUT = 60;
+]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+static const unsigned ETIME = 137;
+static const unsigned ETIMEDOUT = 138;
+]]
+end
+
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+ffi.cdef[[ static const unsigned O_APPEND = 1024; ]]
+elseif --[[ macos|windows_x64 ]] bit.band(platform, 0x3000) ~= 0 then
+ffi.cdef[[ static const unsigned O_APPEND = 8; ]]
+end
+
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+ffi.cdef[[
 static const unsigned O_CLOEXEC = 524288;
 static const unsigned O_CREAT = 64;
 static const unsigned O_NONBLOCK = 2048;
 ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[
-static const unsigned ETIME = 101;
-static const unsigned ETIMEDOUT = 60;
-static const unsigned O_APPEND = 8;
 static const unsigned O_CLOEXEC = 16777216;
 static const unsigned O_CREAT = 512;
 static const unsigned O_NONBLOCK = 4;
+]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+static const unsigned O_CLOEXEC = 0;
+static const unsigned O_CREAT = 256;
+static const unsigned O_NONBLOCK = 0;
 ]]
 end
 
@@ -73,7 +98,7 @@ static const unsigned O_RDONLY = 0;
 static const unsigned O_RDWR = 2;
 ]]
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ static const unsigned O_TRUNC = 512; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ static const unsigned O_TRUNC = 1024; ]]
@@ -103,15 +128,21 @@ static const unsigned SEEK_SET = 0;
 ]]
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+ffi.cdef[[ static const unsigned PATH_MAX = 4096; ]]
+elseif --[[ macos ]] platform == 0x1000 then
+ffi.cdef[[ static const unsigned PATH_MAX = 1024; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ static const unsigned PATH_MAX = 260; ]]
+end
+
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[
-static const unsigned PATH_MAX = 4096;
 static const unsigned CLOCK_BOOTTIME = 7;
 static const unsigned CLOCK_MONOTONIC = 1;
 static const unsigned CLOCK_MONOTONIC_COARSE = 6;
 ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[
-static const unsigned PATH_MAX = 1024;
 static const int CLOCK_BOOTTIME = -1;
 static const unsigned CLOCK_MONOTONIC = 6;
 static const unsigned CLOCK_MONOTONIC_COARSE = 5;
@@ -120,21 +151,25 @@ end
 
 ffi.cdef[[ static const unsigned CLOCK_REALTIME = 0; ]]
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[
 static const unsigned CLOCK_REALTIME_COARSE = 5;
 typedef int clockid_t;
-static const unsigned FIONREAD = 21531;
 ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[
 static const int CLOCK_REALTIME_COARSE = -1;
 typedef unsigned clockid_t;
-static const unsigned FIONREAD = 1074030207;
 ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm64|linux_musl_x64 ]] bit.band(platform, 0x6ff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+ffi.cdef[[ static const unsigned FIONREAD = 21531; ]]
+elseif --[[ macos|windows_x64 ]] bit.band(platform, 0x3000) ~= 0 then
+ffi.cdef[[ static const unsigned FIONREAD = 1074030207; ]]
+end
+
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm64|linux_musl_x64|windows_x64 ]] bit.band(platform, 0x26ff) ~= 0 then
 ffi.cdef[[ typedef long suseconds_t; ]]
 elseif --[[ linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x900) ~= 0 then
 ffi.cdef[[ typedef long long suseconds_t; ]]
@@ -144,22 +179,31 @@ end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm64|linux_musl_x64|macos ]] bit.band(platform, 0x16ff) ~= 0 then
 ffi.cdef[[ typedef long time_t; ]]
-elseif --[[ linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x900) ~= 0 then
+elseif --[[ linux_musl_arm|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2900) ~= 0 then
 ffi.cdef[[ typedef long long time_t; ]]
 end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|macos ]] bit.band(platform, 0x100f) ~= 0 then
 ffi.cdef[[ typedef uint32_t useconds_t; ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[ typedef unsigned useconds_t; ]]
 end
 
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1fff) ~= 0 then
 ffi.cdef[[
 struct timeval {
   time_t tv_sec;
   suseconds_t tv_usec;
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+struct timeval {
+  long long tv_sec;
+  long tv_usec;
+};
+]]
+end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|macos ]] bit.band(platform, 0x10ff) ~= 0 then
 ffi.cdef[[
@@ -177,11 +221,18 @@ struct timespec {
   int:8 * (sizeof (time_t) - sizeof (long)) * (1234 != 4321);
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+struct timespec {
+  long long tv_sec;
+  long long tv_nsec;
+};
+]]
 end
 
 if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm64|linux_musl_x64 ]] bit.band(platform, 0x6f0) ~= 0 then
 ffi.cdef[[ typedef long blkcnt_t; ]]
-elseif --[[ linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x900) ~= 0 then
+elseif --[[ linux_musl_arm|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2900) ~= 0 then
 ffi.cdef[[ typedef long long blkcnt_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef int64_t blkcnt_t; ]]
@@ -193,13 +244,15 @@ elseif --[[ linux_gnu_arm64|linux_musl_arm64 ]] bit.band(platform, 0x220) ~= 0 t
 ffi.cdef[[ typedef int blksize_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef int32_t blksize_t; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ typedef long long blksize_t; ]]
 end
 
 if --[[ android_arm|android_x86 ]] bit.band(platform, 0x9) ~= 0 then
 ffi.cdef[[ typedef uint32_t dev_t; ]]
 elseif --[[ android_arm64|android_x64|linux_gnu_x86 ]] bit.band(platform, 0x86) ~= 0 then
 ffi.cdef[[ typedef uint64_t dev_t; ]]
-elseif --[[ linux_gnu_arm|linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x910) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_musl_arm|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2910) ~= 0 then
 ffi.cdef[[ typedef unsigned long long dev_t; ]]
 elseif --[[ linux_gnu_arm64|linux_gnu_x64|linux_musl_arm64|linux_musl_x64 ]] bit.band(platform, 0x660) ~= 0 then
 ffi.cdef[[ typedef unsigned long dev_t; ]]
@@ -213,7 +266,7 @@ typedef uint32_t id_t;
 typedef uint32_t gid_t;
 typedef uint32_t id_t;
 ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[
 typedef unsigned id_t;
 typedef unsigned gid_t;
@@ -227,13 +280,13 @@ end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm64|linux_musl_x64 ]] bit.band(platform, 0x6ff) ~= 0 then
 ffi.cdef[[ typedef unsigned long ino_t; ]]
-elseif --[[ linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x900) ~= 0 then
+elseif --[[ linux_musl_arm|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2900) ~= 0 then
 ffi.cdef[[ typedef unsigned long long ino_t; ]]
 end
 
 if --[[ android_arm|android_x86 ]] bit.band(platform, 0x9) ~= 0 then
 ffi.cdef[[ typedef unsigned short mode_t; ]]
-elseif --[[ android_arm64|android_x64|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff6) ~= 0 then
+elseif --[[ android_arm64|android_x64|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff6) ~= 0 then
 ffi.cdef[[ typedef unsigned mode_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef uint16_t mode_t; ]]
@@ -241,7 +294,7 @@ end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm64|linux_musl_x64 ]] bit.band(platform, 0x6ff) ~= 0 then
 ffi.cdef[[ typedef long off_t; ]]
-elseif --[[ linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x900) ~= 0 then
+elseif --[[ linux_musl_arm|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2900) ~= 0 then
 ffi.cdef[[ typedef long long off_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef int64_t off_t; ]]
@@ -251,6 +304,8 @@ if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gn
 ffi.cdef[[ typedef int pid_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef int32_t pid_t; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ typedef long long pid_t; ]]
 end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86 ]] bit.band(platform, 0xf) ~= 0 then
@@ -261,11 +316,13 @@ elseif --[[ linux_gnu_x64|linux_musl_x64 ]] bit.band(platform, 0x440) ~= 0 then
 ffi.cdef[[ typedef unsigned long nlink_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef uint16_t nlink_t; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ typedef unsigned long long nlink_t; ]]
 end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm64|linux_musl_x64 ]] bit.band(platform, 0x6ff) ~= 0 then
 ffi.cdef[[ typedef long off_t; ]]
-elseif --[[ linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x900) ~= 0 then
+elseif --[[ linux_musl_arm|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2900) ~= 0 then
 ffi.cdef[[ typedef long long off_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef int64_t off_t; ]]
@@ -275,11 +332,13 @@ if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gn
 ffi.cdef[[ typedef int pid_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef int32_t pid_t; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ typedef long long pid_t; ]]
 end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|macos ]] bit.band(platform, 0x100f) ~= 0 then
 ffi.cdef[[ typedef uint32_t uid_t; ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[ typedef unsigned uid_t; ]]
 end
 
@@ -288,7 +347,7 @@ ffi.cdef[[
 typedef unsigned long fsblkcnt_t;
 typedef unsigned long fsfilcnt_t;
 ]]
-elseif --[[ linux_musl_arm|linux_musl_x86 ]] bit.band(platform, 0x900) ~= 0 then
+elseif --[[ linux_musl_arm|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2900) ~= 0 then
 ffi.cdef[[
 typedef unsigned long long fsblkcnt_t;
 typedef unsigned long long fsfilcnt_t;
@@ -418,6 +477,22 @@ struct statvfs {
   int __reserved[5];
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+struct statvfs {
+  unsigned long long f_bsize;
+  unsigned long long f_frsize;
+  fsblkcnt_t f_blocks;
+  fsblkcnt_t f_bfree;
+  fsblkcnt_t f_bavail;
+  fsfilcnt_t f_files;
+  fsfilcnt_t f_ffree;
+  fsfilcnt_t f_favail;
+  unsigned long long f_fsid;
+  unsigned long long f_flag;
+  unsigned long long f_namemax;
+};
+]]
 end
 
 if --[[ macos ]] platform == 0x1000 then
@@ -430,6 +505,8 @@ if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gn
 ffi.cdef[[ static const unsigned AF_INET6 = 10; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ static const unsigned AF_INET6 = 30; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ static const unsigned AF_INET6 = 23; ]]
 end
 
 if --[[ macos ]] platform == 0x1000 then
@@ -438,17 +515,19 @@ end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
 ffi.cdef[[ static const unsigned AF_PACKET = 17; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ static const unsigned AF_PACKET = 0; ]]
 end
 
 ffi.cdef[[ static const unsigned AF_UNIX = 1; ]]
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|macos ]] bit.band(platform, 0x10ff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|macos|windows_x64 ]] bit.band(platform, 0x30ff) ~= 0 then
 ffi.cdef[[ static const unsigned NI_MAXHOST = 1025; ]]
 elseif --[[ linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xf00) ~= 0 then
 ffi.cdef[[ static const unsigned NI_MAXHOST = 255; ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|macos ]] bit.band(platform, 0x100f) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|macos|windows_x64 ]] bit.band(platform, 0x300f) ~= 0 then
 ffi.cdef[[ static const unsigned NI_NUMERICHOST = 2; ]]
 elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
 ffi.cdef[[ static const unsigned NI_NUMERICHOST = 1; ]]
@@ -456,7 +535,7 @@ end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
 ffi.cdef[[ static const unsigned SOCK_CLOEXEC = 524288; ]]
-elseif --[[ macos ]] platform == 0x1000 then
+elseif --[[ macos|windows_x64 ]] bit.band(platform, 0x3000) ~= 0 then
 ffi.cdef[[ static const unsigned SOCK_CLOEXEC = 0; ]]
 end
 
@@ -464,7 +543,7 @@ ffi.cdef[[ static const unsigned SOCK_DGRAM = 2; ]]
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
 ffi.cdef[[ static const unsigned SOCK_NONBLOCK = 2048; ]]
-elseif --[[ macos ]] platform == 0x1000 then
+elseif --[[ macos|windows_x64 ]] bit.band(platform, 0x3000) ~= 0 then
 ffi.cdef[[ static const unsigned SOCK_NONBLOCK = 0; ]]
 end
 
@@ -473,16 +552,23 @@ static const unsigned SOCK_RAW = 3;
 static const unsigned SOCK_SEQPACKET = 5;
 ]]
 
-if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1ff0) ~= 0 then
+if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos|windows_x64 ]] bit.band(platform, 0x3ff0) ~= 0 then
 ffi.cdef[[ typedef char *caddr_t; ]]
 end
 
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1fff) ~= 0 then
 ffi.cdef[[
 typedef uint32_t in_addr_t;
 typedef uint16_t in_port_t;
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+typedef unsigned long in_addr_t;
+typedef unsigned short in_port_t;
+]]
+end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ typedef unsigned short sa_family_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef uint8_t sa_family_t; ]]
@@ -492,7 +578,7 @@ if --[[ android_arm|android_x86 ]] bit.band(platform, 0x9) ~= 0 then
 ffi.cdef[[ typedef int32_t socklen_t; ]]
 elseif --[[ android_arm64|android_x64|macos ]] bit.band(platform, 0x1006) ~= 0 then
 ffi.cdef[[ typedef uint32_t socklen_t; ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[ typedef unsigned socklen_t; ]]
 end
 
@@ -512,7 +598,7 @@ struct in6_addr {
   } in6_u;
 };
 ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86 ]] bit.band(platform, 0xf0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|windows_x64 ]] bit.band(platform, 0x20f0) ~= 0 then
 ffi.cdef[[
 struct in6_addr {
   union {
@@ -544,7 +630,7 @@ struct in6_addr {
 ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[
 struct sockaddr {
   sa_family_t sa_family;
@@ -588,7 +674,7 @@ struct sockaddr_ll {
   unsigned char sll_addr[8];
 };
 ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86 ]] bit.band(platform, 0xf0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|windows_x64 ]] bit.band(platform, 0x20f0) ~= 0 then
 ffi.cdef[[
 struct sockaddr_ll {
   unsigned short sll_family;
@@ -649,6 +735,15 @@ struct sockaddr_in {
   char sin_zero[8];
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+struct sockaddr_in {
+  sa_family_t sin_family;
+  in_port_t sin_port;
+  struct in_addr sin_addr;
+  unsigned char sin_zero[8];
+};
+]]
 end
 
 if --[[ android_arm|android_arm64|android_x64|android_x86 ]] bit.band(platform, 0xf) ~= 0 then
@@ -661,7 +756,7 @@ struct sockaddr_in6 {
   uint32_t sin6_scope_id;
 };
 ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[
 struct sockaddr_in6 {
   sa_family_t sin6_family;
@@ -684,7 +779,7 @@ struct sockaddr_in6 {
 ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[
 struct sockaddr_un {
   sa_family_t sun_family;
@@ -747,9 +842,18 @@ struct sockaddr_storage {
   char __ss_pad2[(128 - sizeof (uint8_t) - sizeof (sa_family_t) - ((sizeof (int64_t)) - sizeof (uint8_t) - sizeof (sa_family_t)) - (sizeof (int64_t)))];
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+struct sockaddr_storage {
+  sa_family_t ss_family;
+  char __ss_pad1[6];
+  long long __ss_align;
+  char __ss_pad2[112];
+};
+]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[
 struct ifaddrs {
   struct ifaddrs *ifa_next;
@@ -796,7 +900,7 @@ struct ifkpi {
 ]]
 end
 
-if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[
 struct ifmap {
   unsigned long mem_start;
@@ -809,7 +913,7 @@ struct ifmap {
 ]]
 end
 
-if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86 ]] bit.band(platform, 0xf0) ~= 0 then
+if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|windows_x64 ]] bit.band(platform, 0x20f0) ~= 0 then
 ffi.cdef[[
 struct ifreq {
   union {
@@ -886,6 +990,16 @@ if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm
 ffi.cdef[[
 static const unsigned SIOCGIWESSID = 35611;
 static const unsigned IW_ENCODE_INDEX = 255;
+]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+static const unsigned SIOCGIWESSID = 0;
+static const unsigned IW_ENCODE_INDEX = 0;
+]]
+end
+
+if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
+ffi.cdef[[
 static const unsigned IW_ESSID_MAX_SIZE = 32;
 struct iw_freq {
   int32_t m;
@@ -939,13 +1053,13 @@ struct iwreq {
 ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|macos ]] bit.band(platform, 0x100f) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|macos|windows_x64 ]] bit.band(platform, 0x300f) ~= 0 then
 ffi.cdef[[ typedef unsigned nfds_t; ]]
 elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
 ffi.cdef[[ typedef unsigned long nfds_t; ]]
 end
 
-if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[
 typedef int mqd_t;
 int mq_close(mqd_t);
@@ -954,7 +1068,7 @@ ssize_t mq_receive(mqd_t, char *, size_t, unsigned *);
 ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ static const unsigned PTHREAD_CREATE_DETACHED = 1; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ static const unsigned PTHREAD_CREATE_DETACHED = 2; ]]
@@ -990,6 +1104,13 @@ union pthread_attr_t {
   long __align;
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+union pthread_attr_t {
+  char __size[56];
+  long long __align;
+};
+]]
 end
 
 if --[[ android_arm|android_x86 ]] bit.band(platform, 0x9) ~= 0 then
@@ -1022,7 +1143,7 @@ typedef union {
   long __align;
 } pthread_attr_t;
 ]]
-elseif --[[ linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86 ]] bit.band(platform, 0xe0) ~= 0 then
+elseif --[[ linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|windows_x64 ]] bit.band(platform, 0x20e0) ~= 0 then
 ffi.cdef[[ typedef union pthread_attr_t pthread_attr_t; ]]
 elseif --[[ linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xf00) ~= 0 then
 ffi.cdef[[
@@ -1046,6 +1167,8 @@ elseif --[[ linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit
 ffi.cdef[[ typedef struct __pthread *pthread_t; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ typedef struct _opaque_pthread_t *pthread_t; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ typedef unsigned long long pthread_t; ]]
 end
 
 ffi.cdef[[
@@ -1056,15 +1179,15 @@ int pthread_attr_setdetachstate(pthread_attr_t *, int);
 
 if --[[ android_arm|android_arm64|android_x64|android_x86 ]] bit.band(platform, 0xf) ~= 0 then
 ffi.cdef[[ int pthread_create(pthread_t *, pthread_attr_t const *, void *(*)(void *), void *); ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1ff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos|windows_x64 ]] bit.band(platform, 0x3ff0) ~= 0 then
 ffi.cdef[[ int pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *); ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ static const unsigned SCHED_BATCH = 3; ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86 ]] bit.band(platform, 0xef) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|windows_x64 ]] bit.band(platform, 0x20ef) ~= 0 then
 ffi.cdef[[
 struct sched_param {
   int sched_priority;
@@ -1099,11 +1222,11 @@ struct sched_param {
 ]]
 end
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ int sched_setscheduler(pid_t, int, const struct sched_param *); ]]
 end
 
-if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+if --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[ int shm_open(const char *, int, mode_t); ]]
 end
 
@@ -1137,7 +1260,7 @@ ffi.cdef[[
 char *basename(const char *);
 char *dirname(const char *);
 ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1ff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos|windows_x64 ]] bit.band(platform, 0x3ff0) ~= 0 then
 ffi.cdef[[
 char *basename(char *);
 char *dirname(char *);
@@ -1153,18 +1276,23 @@ int fcntl(int, int, ...);
 int open(const char *, int, ...);
 ]]
 
-if --[[ android_arm|android_x86|macos ]] bit.band(platform, 0x1009) ~= 0 then
+if --[[ android_arm|android_x86|macos|windows_x64 ]] bit.band(platform, 0x3009) ~= 0 then
 ffi.cdef[[ static const unsigned HAVE_POSIX_FALLOCATE = 0; ]]
 elseif --[[ android_arm64|android_x64|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff6) ~= 0 then
 ffi.cdef[[ static const unsigned HAVE_POSIX_FALLOCATE = 1; ]]
 end
 
-if --[[ android_arm64|android_x64|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff6) ~= 0 then
+if --[[ android_arm64|android_x64|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff6) ~= 0 then
 ffi.cdef[[ int posix_fallocate(int, off_t, off_t); ]]
 end
 
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1fff) ~= 0 then
+ffi.cdef[[ typedef struct _IO_FILE FILE; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ typedef struct _iobuf FILE; ]]
+end
+
 ffi.cdef[[
-typedef struct _IO_FILE FILE;
 int fclose(FILE *);
 int ferror(FILE *);
 int fflush(FILE *);
@@ -1184,7 +1312,7 @@ int execlp(const char *, const char *, ...);
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|macos ]] bit.band(platform, 0x100f) ~= 0 then
 ffi.cdef[[ int execvp(const char *, char *const *); ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2ff0) ~= 0 then
 ffi.cdef[[ int execvp(const char *, char *const[]); ]]
 end
 
@@ -1205,7 +1333,7 @@ pid_t setsid(void);
 unsigned sleep(unsigned);
 ]]
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|macos ]] bit.band(platform, 0x10ff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|macos|windows_x64 ]] bit.band(platform, 0x30ff) ~= 0 then
 ffi.cdef[[ int usleep(useconds_t); ]]
 elseif --[[ linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xf00) ~= 0 then
 ffi.cdef[[ int usleep(unsigned); ]]
@@ -1226,7 +1354,15 @@ size_t strnlen(const char *, size_t);
 static const unsigned SIGTERM = 15;
 int kill(pid_t, int);
 static const unsigned IFNAMSIZ = 16;
-static const unsigned IFF_LOOPBACK = 8;
+]]
+
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1fff) ~= 0 then
+ffi.cdef[[ static const unsigned IFF_LOOPBACK = 8; ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[ static const unsigned IFF_LOOPBACK = 4; ]]
+end
+
+ffi.cdef[[
 static const unsigned IFF_UP = 1;
 static const unsigned IPPROTO_IP = 0;
 static const unsigned IPPROTO_ICMP = 1;
@@ -1242,7 +1378,7 @@ const char *gai_strerror(int);
 
 if --[[ android_arm|android_arm64|android_x64|android_x86 ]] bit.band(platform, 0xf) ~= 0 then
 ffi.cdef[[ int getnameinfo(const struct sockaddr *, socklen_t, char *, size_t, char *, size_t, int); ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1ff0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos|windows_x64 ]] bit.band(platform, 0x3ff0) ~= 0 then
 ffi.cdef[[ int getnameinfo(const struct sockaddr *, socklen_t, char *, socklen_t, char *, socklen_t, int); ]]
 end
 
@@ -1488,6 +1624,24 @@ struct stat {
   int64_t st_qspare[2];
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+struct stat {
+  dev_t st_dev;
+  ino_t st_ino;
+  nlink_t st_nlink;
+  mode_t st_mode;
+  uid_t st_uid;
+  gid_t st_gid;
+  dev_t st_rdev;
+  off_t st_size;
+  blksize_t st_blksize;
+  blkcnt_t st_blocks;
+  struct timespec st_atim;
+  struct timespec st_mtim;
+  struct timespec st_ctim;
+};
+]]
 end
 
 ffi.cdef[[
@@ -1497,7 +1651,7 @@ static const unsigned WNOHANG = 1;
 pid_t waitpid(pid_t, int *, int);
 ]]
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ static const unsigned MAP_ANONYMOUS = 32; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ static const unsigned MAP_ANONYMOUS = 4096; ]]
@@ -1544,6 +1698,20 @@ struct tm {
   char *tm_zone;
 };
 ]]
+elseif --[[ windows_x64 ]] platform == 0x2000 then
+ffi.cdef[[
+struct tm {
+  int tm_sec;
+  int tm_min;
+  int tm_hour;
+  int tm_mday;
+  int tm_mon;
+  int tm_year;
+  int tm_wday;
+  int tm_yday;
+  int tm_isdst;
+};
+]]
 end
 
 ffi.cdef[[
@@ -1556,7 +1724,7 @@ size_t strftime(char *, size_t, const char *, const struct tm *);
 time_t time(time_t *);
 ]]
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ time_t timegm(struct tm *); ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ time_t timegm(struct tm *const); ]]
@@ -1571,7 +1739,7 @@ struct timezone {
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm ]] bit.band(platform, 0x1f) ~= 0 then
 ffi.cdef[[ int gettimeofday(struct timeval *, struct timezone *); ]]
-elseif --[[ linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos ]] bit.band(platform, 0x1fe0) ~= 0 then
+elseif --[[ linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|macos|windows_x64 ]] bit.band(platform, 0x3fe0) ~= 0 then
 ffi.cdef[[ int gettimeofday(struct timeval *, void *); ]]
 end
 
@@ -1583,7 +1751,7 @@ static const unsigned PRIO_USER = 2;
 int setpriority(int, id_t, int);
 ]]
 
-if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xfff) ~= 0 then
+if --[[ android_arm|android_arm64|android_x64|android_x86|linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86|windows_x64 ]] bit.band(platform, 0x2fff) ~= 0 then
 ffi.cdef[[ static const unsigned TCIFLUSH = 0; ]]
 elseif --[[ macos ]] platform == 0x1000 then
 ffi.cdef[[ static const unsigned TCIFLUSH = 1; ]]
@@ -1602,7 +1770,7 @@ int getifaddrs(struct ifaddrs **);
 
 if --[[ android_arm|android_arm64|android_x64|android_x86|linux_musl_arm|linux_musl_arm64|linux_musl_x64|linux_musl_x86 ]] bit.band(platform, 0xf0f) ~= 0 then
 ffi.cdef[[ int ioctl(int, int, ...); ]]
-elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|macos ]] bit.band(platform, 0x10f0) ~= 0 then
+elseif --[[ linux_gnu_arm|linux_gnu_arm64|linux_gnu_x64|linux_gnu_x86|macos|windows_x64 ]] bit.band(platform, 0x30f0) ~= 0 then
 ffi.cdef[[ int ioctl(int, unsigned long, ...); ]]
 end
 

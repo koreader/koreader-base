@@ -806,6 +806,7 @@ set(VERSIONS
     linux_gnu_arm linux_gnu_arm64 linux_gnu_x86 linux_gnu_x64
     linux_musl_arm linux_musl_arm64 linux_musl_x86 linux_musl_x64
     macos
+    windows_x64
 )
 add_custom_target(
     posix-ffi
@@ -829,12 +830,23 @@ if(ANDROID)
     set(POSIX_PLATFORM android_${LUAJIT_ARCH})
 elseif(APPLE)
     set(POSIX_PLATFORM macos)
+elseif(WIN32)
+    set(POSIX_PLATFORM windows_${LUAJIT_ARCH})
 else()
     string(TOLOWER linux_${LIBC_TYPE}_${LUAJIT_ARCH} POSIX_PLATFORM)
 endif()
 set(POSIX_PLATFORM ffi-cdecl/posix_h_${POSIX_PLATFORM}.lua)
 string(TOUPPER LIBC_${LIBC_TYPE} POSIX_LIBC_FLAG)
-ffi_target(posix ${POSIX_PLATFORM} posix_cdecl.c ARGS -M -W -D ${POSIX_LIBC_FLAG} EXCLUDE_FROM_ALL)
+if(WIN32)
+    # No pre-generated ffi-cdecl output exists for the UCRT target yet, so only
+    # regenerate a variant we already ship. Still declared as a target so that
+    # `posix-ffi` resolves and the merged header can be rebuilt on demand.
+    if(EXISTS ${BASE_DIR}/${POSIX_PLATFORM})
+        ffi_target(posix ${POSIX_PLATFORM} posix_cdecl.c ARGS -M -W -D ${POSIX_LIBC_FLAG} EXCLUDE_FROM_ALL)
+    endif()
+else()
+    ffi_target(posix ${POSIX_PLATFORM} posix_cdecl.c ARGS -M -W -D ${POSIX_LIBC_FLAG} EXCLUDE_FROM_ALL)
+endif()
 
 # remarkable
 if(REMARKABLE)
