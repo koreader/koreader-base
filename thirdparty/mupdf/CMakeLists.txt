@@ -26,6 +26,9 @@ list(APPEND PATCH_FILES
     # MinGW defines MSVC's _M_* target macros without enabling SSE4.1; require
     # the actual feature macro on GCC so the smmintrin paths stay out.
     mingw-sse41.patch
+    # The Windows branch of `unlibarchive.c` expects prefixed headers, which is
+    # vcpkg's layout; ours is the upstream one, i.e. flat in the staging dir.
+    mingw-libarchive-include.patch
 )
 
 # Remove unnecessary vendored thirdparty libraries.

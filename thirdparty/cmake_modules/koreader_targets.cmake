@@ -227,9 +227,20 @@ if(NOT (ANDROID OR APPLE OR EMULATE_READER))
 else()
     set(EXCLUDE_FROM_ALL EXCLUDE_FROM_ALL)
 endif()
+# On Windows the vendored libarchive static archive is built against zlib's
+# import library, so its objects reference `__imp_inflate`-style symbols that
+# the plain static libz.a cannot satisfy; link zlib::z (libz.dll.a) instead.
+# Its BCrypt entropy dependency is carried as an INTERFACE link dep of
+# libarchive::libarchive_static (see koreader_thirdparty_libs.cmake) rather
+# than here, so that it lands *after* libarchive.a on the link line.
+if(WIN32)
+    set(UNPACK_ZLIB_DEP zlib::z)
+else()
+    set(UNPACK_ZLIB_DEP zlib::z_static)
+endif()
 declare_koreader_target(
     unpack TYPE executable
-    DEPENDS libarchive::libarchive_static xz::lzma_static zlib::z_static zstd::zstd_static m
+    DEPENDS libarchive::libarchive_static xz::lzma_static ${UNPACK_ZLIB_DEP} zstd::zstd_static m
     ${EXCLUDE_FROM_ALL}
     SOURCES unpack.c
 )

@@ -9,6 +9,9 @@ list(APPEND PATCH_FILES
     # Don't stat every entry nor scan dictionaries' res/ folders:
     # https://github.com/Dushistov/sdcv/pull/135
     skip_res_dirs.patch
+    # g_stat() takes a GStatBuf, which is struct _stat64 on mingw-w64 (not
+    # struct stat / _stat32); the OffsetTable::load site declared the wrong type.
+    sdcv-gstat-gstatbuf.patch
 )
 
 string(APPEND GLIB2_INCLUDE_DIRS
@@ -31,13 +34,25 @@ if(APPLE)
 else()
     # Need pthread library and rt library on old glibc (for `clock_gettime`).
     string(APPEND GLIB2_LIBRARIES $<SEMICOLON> -pthread)
-    if(NOT ANDROID)
+    if(NOT ANDROID AND NOT WIN32)
+        # mingw-w64 has no librt; clock_gettime lives in UCRT/libstdc++ already.
         string(APPEND GLIB2_LIBRARIES $<SEMICOLON> -lrt)
+    endif()
+    if(WIN32)
+        # We link the *static* libglib-2.0.a, whose gwin32.c/giowin32.c objects
+        # call Winsock2 (WSA*, socket, getsockopt, ioctlsocket, send, recv,
+        # closesocket). A .a carries no dependency info, so the consumer must
+        # add ws2_32 itself — glib's own build does this via `winsock2` in
+        # platform_deps.
+        string(APPEND GLIB2_LIBRARIES $<SEMICOLON> -lws2_32)
     endif()
 endif()
 
 if(ANDROID OR MONOLIBTIC)
     set(ZLIB ${STAGING_DIR}/lib/libz.a)
+elseif(WIN32)
+    # MinGW links against the import lib, not the bare DLL (which lives in bin/).
+    set(ZLIB ${STAGING_DIR}/lib/libz.dll.a)
 else()
     set(ZLIB ${STAGING_DIR}/lib/libz${LIB_EXT})
 endif()
@@ -56,7 +71,14 @@ list(APPEND CMAKE_ARGS
 
 list(APPEND BUILD_CMD COMMAND ninja)
 
-append_binary_install_command(INSTALL_CMD sdcv)
+# On mingw-w64 the console executable is `sdcv.exe`; the install/strip step
+# references the file literally, so the suffix must match the built artifact.
+if(WIN32)
+  set(SDCV_BIN sdcv.exe)
+else()
+  set(SDCV_BIN sdcv)
+endif()
+append_binary_install_command(INSTALL_CMD ${SDCV_BIN})
 
 external_project(
     DOWNLOAD URL 25c6a5918f5714df7bbcc705f0e4c23f

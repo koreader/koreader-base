@@ -22,7 +22,14 @@ function(declare_dependency NAME)
         list(APPEND LIBS ${STAGING_DIR}/lib/lib${SUBDEP}.a)
     endforeach()
     foreach(SUBDEP IN LISTS _SHARED)
-        list(APPEND LIBS ${STAGING_DIR}/lib/lib${SUBDEP}${LIB_EXT})
+        if(WIN32)
+            # MinGW can't link a bare DLL, and shared libs install their DLL
+            # to staging/bin with the import lib (lib<name>.dll.a) in
+            # staging/lib. Link against the import lib.
+            list(APPEND LIBS ${STAGING_DIR}/lib/lib${SUBDEP}.dll.a)
+        else()
+            list(APPEND LIBS ${STAGING_DIR}/lib/lib${SUBDEP}${LIB_EXT})
+        endif()
     endforeach()
     list(APPEND LIBS ${_LIBRARIES})
     target_include_directories(${TGT} INTERFACE ${INCS})
@@ -71,6 +78,12 @@ endif()
 if(APPLE)
     list(APPEND LIBRARIES "-framework CoreFoundation")
 endif()
+# On Windows there is no libc iconv; the vendored miniconv recipe installs it
+# as staging/lib/libiconv.a and its iconv.h maps iconv_* to miniconv_*.
+# djvulibre's GUnicode.cpp pulls those symbols in.
+if(WIN32)
+    list(APPEND LIBRARIES ${STAGING_DIR}/lib/libiconv.a)
+endif()
 declare_dependency(djvulibre::djvulibre MONOLIBTIC jpeg STATIC djvulibre LIBRARIES ${LIBRARIES})
 
 # freetype
@@ -96,6 +109,13 @@ declare_dependency(koreader-lfs::koreader-lfs MONOLIBTIC koreader-lfs)
 # libarchive
 declare_dependency(libarchive::libarchive MONOLIBTIC archive)
 declare_dependency(libarchive::libarchive_static STATIC archive)
+# The static archive's entropy source uses the BCrypt API. Attach it as an
+# interface dependency so it lands *after* libarchive.a on the link line
+# (GNU ld is single-pass; a direct plain-name dep gets hoisted ahead of the
+# full-path interface libs and fails to resolve the references).
+if(WIN32)
+    target_link_libraries(_libarchive__libarchive_static INTERFACE bcrypt)
+endif()
 
 # leptonica
 declare_dependency(leptonica::leptonica INCLUDES leptonica MONOLIBTIC leptonica)
@@ -162,7 +182,15 @@ endif()
 
 # luajit
 if(USE_LUAJIT_LIB)
-    declare_dependency(luajit::luajit INCLUDES luajit-2.1 SHARED luajit)
+    if(WIN32)
+        # LuaJIT ships lua51.dll (staging/bin) and libluajit-5.1.dll.a
+        # (staging/lib). Neither matches the generic SHARED naming
+        # (lib<name>${LIB_EXT} -> libluajit.dll), and MinGW cannot link a
+        # bare DLL anyway, so point the dependency at the import lib.
+        declare_dependency(luajit::luajit INCLUDES luajit-2.1 LIBRARIES ${STAGING_DIR}/lib/libluajit-5.1.dll.a)
+    else()
+        declare_dependency(luajit::luajit INCLUDES luajit-2.1 SHARED luajit)
+    endif()
     get_target_property(LUAJIT_LIB luajit::luajit INTERFACE_LINK_LIBRARIES)
 else()
     declare_dependency(luajit::luajit INCLUDES luajit-2.1)

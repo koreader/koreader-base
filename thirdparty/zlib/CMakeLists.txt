@@ -16,6 +16,12 @@ list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 if(NOT MONOLIBTIC)
     append_shared_lib_install_commands(INSTALL_CMD z VERSION 1)
 endif()
+if(WIN32)
+    # zlib 1.4 installs its static archive as libzs.a (the `s` distinguishes it
+    # from the shared `z`). Static consumers such as unpack.exe link via
+    # declare_dependency, which expects the canonical libz.a. Provide it.
+    list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${STAGING_DIR}/lib/libzs.a ${STAGING_DIR}/lib/libz.a)
+endif()
 
 external_project(
     DOWNLOAD URL ae8baba210d81247293bca36babcb429

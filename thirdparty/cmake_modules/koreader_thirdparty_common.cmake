@@ -14,6 +14,15 @@ macro(assert_var_defined varName)
     endif()
 endmacro()
 
+# Extension of a loadable Lua C module. MinGW builds MODULE targets as
+# <name>.dll, not <name>.so. KOReader's loader (setupkoenv.lua) accepts
+# both via package.cpath, so shipping .dll in common/ is correct.
+if(WIN32)
+    set(MOD_EXT dll)
+else()
+    set(MOD_EXT so)
+endif()
+
 # Append autotools variables ("VAR=value") to `list`.
 function(append_autotools_vars list)
     foreach(var CC CFLAGS CPPFLAGS CXX CXXFLAGS LD LDFLAGS LIBS AR NM RANLIB RC)

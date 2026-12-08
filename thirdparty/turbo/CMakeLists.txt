@@ -37,6 +37,11 @@ list(APPEND CMAKE_ARGS
     -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
     -DBUILD_SHARED_LIBS=$<NOT:$<BOOL:${MONOLIBTIC}>>
 )
+# NOTE: the WIN32_LEAN_AND_MEAN fix for the OpenSSL/wincrypt.h X509_NAME clash
+# is applied per-target in overlay/CMakeLists.txt. We must NOT pass
+# -DCMAKE_C_FLAGS here: it pre-populates the cache entry, which makes CMake
+# ignore the toolchain's CMAKE_C_FLAGS_INIT (our -O2 -g -pipe -DNDEBUG base
+# flags), silently clobbering them.
 
 list(APPEND BUILD_CMD COMMAND ninja)
 

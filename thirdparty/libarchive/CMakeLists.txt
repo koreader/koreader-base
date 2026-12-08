@@ -50,6 +50,13 @@ list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 if(NOT MONOLIBTIC)
     append_shared_lib_install_commands(INSTALL_CMD archive VERSION 13)
 endif()
+if(WIN32)
+    # libarchive builds both a shared `archive` and a static `archive_static`
+    # target, installing the latter as libarchive_static.a. Static consumers such
+    # as unpack.exe link via declare_dependency, which expects the canonical
+    # libarchive.a. Provide it.
+    list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} -E copy_if_different ${STAGING_DIR}/lib/libarchive_static.a ${STAGING_DIR}/lib/libarchive.a)
+endif()
 
 external_project(
     DOWNLOAD URL 06cd808c8b79ec02fa580e305eede08f

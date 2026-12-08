@@ -18,6 +18,11 @@ target_link_libraries(ssl PRIVATE
     PkgConfig::LuaJIT
     PkgConfig::OpenSSL
 )
+# libluasocket.a is a static archive that calls Winsock2; on Windows those
+# symbols must be resolved here since the archive carries no dependency info.
+if(WIN32)
+    target_link_libraries(ssl PRIVATE ws2_32)
+endif()
 target_sources(ssl PRIVATE
     src/options.c
     src/x509.c
