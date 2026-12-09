@@ -286,6 +286,30 @@ function util.execute(...)
     if util.isAndroid() then
         local A = require("android")
         return A.execute(...)
+    elseif not util.supportsSubProcess() then
+        -- fork()/execve() are ENOSYS stubs here (c.f., platform/win32/posix-shim.c),
+        -- so hand the argv to the CRT's system() via os.execute instead.
+        -- Returns a waitpid()-style status: 0 means success.
+        local args = table.pack(...)
+        local cmd = {}
+        for i = 1, args.n do
+            local arg = tostring(args[i])
+            -- Quote anything cmd would otherwise mangle.
+            if arg:find('[ "%&<>|^]') then
+                arg = '"' .. arg:gsub('"', '\\"') .. '"'
+            end
+            cmd[i] = arg
+        end
+        local rv = os.execute(table.concat(cmd, " "))
+        if type(rv) == "number" then
+            -- LuaJIT's os.execute returns system()'s value straight: 0 on success.
+            return rv
+        end
+        -- Lua 5.2 style (boolean, why, code)
+        if rv then
+            return rv == true and 0 or (tonumber(rv) or 0)
+        end
+        return -1
     else
         local pid = C.fork()
         if pid == 0 then
@@ -332,6 +356,19 @@ function util.removeRunAfterForkParentFunc(id)
     _run_after_fork_parent_funcs[id] = nil
 end
 
+--- Whether fork()-based subprocesses are actually usable on this platform.
+-- Windows has no fork(): the win32 POSIX shim deliberately stubs it as ENOSYS,
+-- so every runInSubProcess caller would silently get `false` back (and often
+-- misread that as "user cancelled"). Callers should branch on this instead.
+-- Determined once, no probe fork (that would be far too invasive in a GUI process).
+local _supports_subprocess = nil
+function util.supportsSubProcess()
+    if _supports_subprocess == nil then
+        _supports_subprocess = ffi.os ~= "Windows"
+    end
+    return _supports_subprocess
+end
+
 --- Run lua code (func) in a forked subprocess
 --
 -- With with_pipe=true, sets up a pipe for communication
@@ -349,6 +386,10 @@ end
 --                       as waitpid will return -1 w/ an ECHILD errno.
 -- NOTE: Assumes the target platform is POSIX compliant.
 function util.runInSubProcess(func, with_pipe, double_fork)
+    if not util.supportsSubProcess() then
+        -- Fail loudly (and early) instead of letting callers trip over a bare `false`.
+        return false, "subprocesses are not supported on this platform"
+    end
     local parent_read_fd, parent_write_fd
     local child_read_fd, child_write_fd
     if with_pipe then

@@ -23,6 +23,18 @@
  list(APPEND CMAKE_MODULE_PATH "${SOURCE_DIR}")
  set(OPTIONAL_LIBRARIES)
  set(OPTIONAL_LIBRARIES_STATIC)
+@@ -404,6 +404,11 @@
+   # only on *nix, as Windows needs different preprocessor defines in static builds
+   add_library (czmq_objects OBJECT ${czmq_sources})
+   set_property(TARGET czmq_objects PROPERTY POSITION_INDEPENDENT_CODE ON)
++  # On non-MSVC the shared target below only links these prebuilt objects, so
++  # its DLL_EXPORT / DEFINE_SYMBOL defines never reach compilation; the objects
++  # then mark CZMQ_EXPORT as dllimport and the DLL imports its own symbols
++  # (undefined __imp_* references at link time). Do it here instead.
++  target_compile_definitions(czmq_objects PRIVATE CZMQ_INTERNAL_BUILD DLL_EXPORT)
+ ENDIF (NOT MSVC)
+ 
+ # shared
 @@ -544,6 +549,7 @@
  ########################################################################
  # executables

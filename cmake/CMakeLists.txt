@@ -276,12 +276,7 @@ set(crengine_BINARY_DIR ${crengine_CMAKE_BINARY_DIR}/build)
 declare_project(thirdparty/cpu_features EXCLUDE_FROM_ALL)
 
 # czmq
-if(NOT WIN32)
-    set(EXCLUDE_FROM_ALL)
-else()
-    set(EXCLUDE_FROM_ALL EXCLUDE_FROM_ALL)
-endif()
-declare_project(thirdparty/czmq DEPENDS libzmq ${EXCLUDE_FROM_ALL})
+declare_project(thirdparty/czmq DEPENDS libzmq)
 
 # djvulibre
 declare_project(thirdparty/djvulibre DEPENDS libjpeg-turbo EXCLUDE_FROM_ALL)
@@ -388,12 +383,7 @@ declare_project(thirdparty/libunibreak EXCLUDE_FROM_ALL)
 declare_project(thirdparty/libwebp)
 
 # libzmq
-if(NOT WIN32)
-    set(EXCLUDE_FROM_ALL)
-else()
-    set(EXCLUDE_FROM_ALL EXCLUDE_FROM_ALL)
-endif()
-declare_project(thirdparty/libzmq ${EXCLUDE_FROM_ALL})
+declare_project(thirdparty/libzmq)
 
 # lj-wpaclient
 if(USE_LJ_WPACLIENT)

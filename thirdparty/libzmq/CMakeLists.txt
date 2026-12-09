@@ -17,6 +17,21 @@ list(APPEND CMAKE_ARGS
     # disable the corresponding project optional features).
     -DCMAKE_DISABLE_FIND_PACKAGE_AsciiDoc=TRUE
 )
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    # libzmq derives _WIN32_WINNT from CMAKE_SYSTEM_VERSION, which our toolchain
+    # file leaves at the bogus uname-derived default; the resulting empty
+    # `-D_WIN32_WINNT=` then breaks its windows.hpp version checks. Pin it
+    # (Windows 7, i.e. the oldest OS the win32 port targets).
+    # ZMQ_HAVE_IPC: the configure-time check only looks for afunix.h (present in
+    # the UCRT SDK), but the actual ipc_transport code path then includes
+    # <sys/socket.h>, which mingw-w64 does not ship. The calibre stream MQ only
+    # ever speaks TCP, so force Unix-domain IPC off (upstream mingw-w64 gap).
+    list(APPEND CMAKE_ARGS -DZMQ_WIN32_WINNT=0x0601 -DZMQ_HAVE_IPC=OFF)
+    # windres popens its preprocessor, which can fail with EBADF under some
+    # spawn environments (e.g. restricted shells); read preprocessor output
+    # via a temp file instead. Harmless otherwise.
+    list(APPEND CMAKE_ARGS -DCMAKE_RC_FLAGS=--use-temp-file)
+endif()
 if(LEGACY OR POCKETBOOK)
     list(APPEND CMAKE_ARGS -DPOLLER=epoll)
 endif()
