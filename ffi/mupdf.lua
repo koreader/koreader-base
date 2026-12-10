@@ -61,8 +61,8 @@ local save_ctx = setmetatable({}, {__mode="kv"})
 -- Strong reference to the root fz_context held while the background worker is initialized.
 local worker_pinned_ctx = nil
 
--- Abort and wait for any running background rasterization job before main-thread
--- document operations that touch pdf_document streams.
+-- Abort and wait for any running background rasterization job before fz_drop_document
+-- decouples Type 3 fonts (clearing font->t3procs) or purges the glyph cache.
 local function ensure_worker_idle()
     if worker_pinned_ctx and W.mupdf_worker_status() == mupdf.WORKER_RUNNING then
         W.mupdf_worker_abort()
@@ -236,7 +236,6 @@ function document_mt.__index:isDocumentReflowable()
 end
 
 function document_mt.__index:layoutDocument(width, height, em)
-    ensure_worker_idle()
     -- Reset the cache.
     self.number_of_pages = nil
 
@@ -273,7 +272,6 @@ Returns a table like this:
 Returns an empty table when there is no ToC
 --]]
 function document_mt.__index:getToc()
-    ensure_worker_idle()
     local toc = {}
     local outline = W.mupdf_load_outline(self.ctx, self.doc)
     if outline ~= nil then
@@ -287,7 +285,6 @@ end
 open a page, return page object
 --]]
 function document_mt.__index:openPage(number)
-    ensure_worker_idle()
     local ctx = self.ctx
     local mupdf_page = {
         page = W.mupdf_load_page(ctx, self.doc, number-1),
@@ -368,7 +365,6 @@ end
 write the document to a new file
 --]]
 function document_mt.__index:writeDocument(filename)
-    ensure_worker_idle()
     local opts = ffi.new("pdf_write_options")
     opts.do_incremental = (filename == self.filename ) and 1 or 0
     opts.do_ascii = 0
