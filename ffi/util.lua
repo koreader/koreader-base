@@ -23,7 +23,6 @@ typedef wchar_t *LPWSTR;
 typedef const char *LPCSTR;
 typedef const wchar_t *LPCWSTR;
 typedef bool *LPBOOL;
-typedef LPSTR LPTSTR;
 typedef int BOOL;
 
 typedef struct _FILETIME {
@@ -39,8 +38,6 @@ DWORD GetFullPathNameA(
     LPSTR lpBuffer,
     LPSTR *lpFilePart
 );
-LPTSTR PathFindFileNameA(LPCSTR lpszPath);
-BOOL PathRemoveFileSpecA(LPTSTR pszPath);
 UINT GetACP(void);
 int MultiByteToWideChar(
     UINT CodePage,
@@ -177,11 +174,64 @@ else
     end
 end
 
+--- Splits a path into its dirname and basename components.
+--
+-- Implemented in Lua because neither the Win32 shlwapi helpers nor the posix-shim wrappers
+-- handle the paths we actually juggle:
+--   * `PathRemoveFileSpec`/`PathFindFileName` only consider `\` a separator, so they mangle the
+--     `/`-separated (and often *relative*) paths KOReader uses everywhere: dirname("data/dict/x")
+--     came back empty, and PathFindFileName keeps trailing separators ("data/dict/" -> "dict/");
+--   * the shim wrappers go through fixed MAX_PATH buffers and inherit a `strip_trailing_sep`
+--     quirk that leaves the separator in place for paths like "x/".
+-- Semantics follow GNU coreutils, with `\` accepted as a separator as well, which keeps this
+-- correct on every platform we support.
+local function splitPath(path)
+    path = tostring(path or "")
+    local function isSep(i)
+        local c = path:sub(i, i)
+        return c == "/" or c == "\\"
+    end
+    -- Length of the leading root, if any. A pair of leading separators is preserved (GNU rule,
+    -- and how Windows UNC paths start); so is a "X:" drive specifier.
+    local root = 0
+    if isSep(1) then
+        if isSep(2) then
+            root = isSep(3) and 1 or 2
+        else
+            root = 1
+        end
+    elseif path:sub(2, 2) == ":" and path:sub(1, 1):find("[A-Za]") then
+        root = 2
+    end
+    -- Trailing separators aren't significant, unless the whole path *is* the root.
+    local trimmed = path
+    while #trimmed > root and isSep(#trimmed) do
+        trimmed = trimmed:sub(1, -2)
+    end
+    if #trimmed == root then
+        if trimmed == "" then
+            return ".", ""
+        end
+        return trimmed, trimmed
+    end
+    -- Everything up to (and excluding) the last separator, with any extra separators trimmed.
+    local sep_pos = trimmed:match("^.*()[/\\]")
+    if not sep_pos or sep_pos <= root then
+        -- Only the root precedes the last component, e.g. "/tmp" or "D:/x".
+        local dir = trimmed:sub(1, root)
+        return dir == "" and "." or dir, trimmed:sub(root + 1)
+    end
+    local dir = trimmed:sub(1, sep_pos - 1)
+    while #dir > root and isSep(#dir) do
+        dir = dir:sub(1, -2)
+    end
+    return dir, trimmed:sub(sep_pos + 1)
+end
+
 --- Wrapper for C.basename.
 if ffi.os == "Windows" then
     function util.basename(path)
-        local ptr = ffi.cast("uint8_t *", path)
-        return ffi.string(C.PathFindFileNameA(ptr))
+        return select(2, splitPath(path))
     end
 else
     function util.basename(in_path)
@@ -202,16 +252,7 @@ end
 --- Wrapper for C.dirname.
 if ffi.os == "Windows" then
     function util.dirname(in_path)
-        --[[
-        Both PathRemoveFileSpec and dirname will change original input string,
-        so we need to make a copy.
-        --]]
-        local path = ffi.new("char[?]", #in_path + 1, in_path)
-        if C.PathRemoveFileSpecA(path) then
-            return ffi.string(path)
-        else
-            return path
-        end
+        return (splitPath(in_path))
     end
 else
     function util.dirname(in_path)
