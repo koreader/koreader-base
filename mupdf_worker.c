@@ -101,6 +101,8 @@ static MuPdfWorker g_worker = {
     .cond_done = PTHREAD_COND_INITIALIZER,
 };
 
+static pthread_once_t g_worker_atfork_once = PTHREAD_ONCE_INIT;
+
 /*
     Transparency mask passthrough device, replicating wrap-mupdf.c's
     new_transparency_mask_device(): pages with soft masks must not have
@@ -320,8 +322,52 @@ static void *worker_thread_func(void *arg)
     return NULL;
 }
 
+/*
+    Quiesce the worker across fork() (e.g., ReaderThumbnail subprocesses):
+    abort and drain any running job while holding g_worker.mutex so the worker
+    thread is parked outside MuPDF and malloc when fork() snapshots memory,
+    then reset worker state in the single-threaded child where the thread no
+    longer exists.
+*/
+static void worker_atfork_prepare(void)
+{
+    pthread_mutex_lock(&g_worker.mutex);
+    if (g_worker.initialized && g_worker.job.state == WORKER_RUNNING) {
+        __atomic_store_n(&g_worker.job.cookie.abort, 1, __ATOMIC_RELAXED);
+        while (g_worker.job.state == WORKER_RUNNING) {
+            pthread_cond_wait(&g_worker.cond_done, &g_worker.mutex);
+        }
+    }
+}
+
+static void worker_atfork_parent(void)
+{
+    pthread_mutex_unlock(&g_worker.mutex);
+}
+
+static void worker_atfork_child(void)
+{
+    static const pthread_cond_t cond_init = PTHREAD_COND_INITIALIZER;
+    g_worker.initialized = 0;
+    g_worker.shutdown = 0;
+    g_worker.job.state = WORKER_IDLE;
+    g_worker.job.list = NULL;
+    g_worker.main_ctx = NULL;
+    g_worker.worker_ctx = NULL;
+    g_worker.cond_start = cond_init;
+    g_worker.cond_done = cond_init;
+    pthread_mutex_unlock(&g_worker.mutex);
+}
+
+static void worker_register_atfork(void)
+{
+    pthread_atfork(worker_atfork_prepare, worker_atfork_parent, worker_atfork_child);
+}
+
 DLL_PUBLIC int mupdf_worker_init(fz_context *main_ctx)
 {
+    pthread_once(&g_worker_atfork_once, worker_register_atfork);
+
     pthread_mutex_lock(&g_worker.mutex);
     if (g_worker.initialized) {
         pthread_mutex_unlock(&g_worker.mutex);
