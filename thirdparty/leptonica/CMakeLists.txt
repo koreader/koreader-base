@@ -66,10 +66,17 @@ if(NOT MONOLIBTIC)
 endif()
 
 if(WIN32)
-    # Upstream renames the pkg-config file to lept_$<CONFIG>.pc under WIN32
+    # Upstream renames the pkg-config file to a config-suffixed name under WIN32
     # (CMakeLists.txt l.328-330), which breaks pkg_check_modules(Leptonica lept)
     # in libk2pdfopt. Keep the portable name.
-    list(APPEND PATCH_CMD COMMAND sed -i [[s|lept_\$<CONFIG>\.pc|lept.pc|]] CMakeLists.txt)
+    #
+    # Match on the assignment, not on the literal `lept_$<CONFIG>.pc`: CMake
+    # evaluates that generator expression while generating the build system, so
+    # an unescaped `$<CONFIG>` in the sed script arrives here as `Release` and
+    # never matches the source text. Anchoring on `pkg_conf_name lept_` sidesteps
+    # the escaping problem entirely and still leaves l.328's `lept.pc` alone
+    # (it has no underscore after `lept`).
+    list(APPEND PATCH_CMD COMMAND sed -i [[s|pkg_conf_name lept_.*\.pc|pkg_conf_name lept.pc|]] CMakeLists.txt)
 endif()
 
 external_project(
