@@ -347,16 +347,15 @@ static void worker_atfork_parent(void)
 
 static void worker_atfork_child(void)
 {
-    static const pthread_cond_t cond_init = PTHREAD_COND_INITIALIZER;
     g_worker.initialized = 0;
     g_worker.shutdown = 0;
     g_worker.job.state = WORKER_IDLE;
     g_worker.job.list = NULL;
     g_worker.main_ctx = NULL;
     g_worker.worker_ctx = NULL;
-    g_worker.cond_start = cond_init;
-    g_worker.cond_done = cond_init;
-    pthread_mutex_unlock(&g_worker.mutex);
+    pthread_mutex_init(&g_worker.mutex, NULL);
+    pthread_cond_init(&g_worker.cond_start, NULL);
+    pthread_cond_init(&g_worker.cond_done, NULL);
 }
 
 static void worker_register_atfork(void)

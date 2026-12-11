@@ -164,7 +164,14 @@ int mupdf_get_cache_size() {
     worker's cloned context shares this exact fz_locks_context.
 */
 static pthread_mutex_t mupdf_ctx_locks[FZ_LOCK_MAX];
-static int mupdf_ctx_locks_initialized = 0;
+static pthread_once_t mupdf_ctx_locks_once = PTHREAD_ONCE_INIT;
+
+static void mupdf_ctx_locks_init(void)
+{
+    for (int i = 0; i < FZ_LOCK_MAX; i++) {
+        pthread_mutex_init(&mupdf_ctx_locks[i], NULL);
+    }
+}
 
 static void mupdf_ctx_lock(void *user, int lock)
 {
@@ -187,12 +194,7 @@ static const fz_locks_context mupdf_ctx_locks_context = {
 /* Creates the root fz_context with real pthread locks instead of the
  * single-threaded fz_locks_default fallback MuPDF substitutes for NULL. */
 fz_context *mupdf_new_context(const fz_alloc_context *alloc, int max_store, const char *version) {
-    if (!mupdf_ctx_locks_initialized) {
-        for (int i = 0; i < FZ_LOCK_MAX; i++) {
-            pthread_mutex_init(&mupdf_ctx_locks[i], NULL);
-        }
-        mupdf_ctx_locks_initialized = 1;
-    }
+    pthread_once(&mupdf_ctx_locks_once, mupdf_ctx_locks_init);
     return fz_new_context_imp(alloc, &mupdf_ctx_locks_context, max_store, version);
 }
 
