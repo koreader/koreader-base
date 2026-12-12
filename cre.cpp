@@ -4053,6 +4053,7 @@ static int findText(lua_State *L) {
     // accordingly.
     // Results will be highlighted on multiple page, but lua code will find the good
     // page to go to and show among the results.
+    bool searchHeightCheckStartOnExistingMatch = false;
 
     int start = -1;
     int end = -1;
@@ -4062,6 +4063,9 @@ static int findText(lua_State *L) {
             // from end of current page to first page
             end = rc.bottom;
             searchHeightCheckStartY = rc.top - 1;
+            // If any matches found on current page, ensure searchHeight
+            // early (instead of on the next match, which may be far or none)
+            searchHeightCheckStartOnExistingMatch = true;
         } else if ( origin == -1 ) {
             // from the last page to end of current page
             // start = rc.bottom + 1;
@@ -4080,6 +4084,9 @@ static int findText(lua_State *L) {
             // from current page to the last page
             start = rc.top;
             searchHeightCheckStartY = rc.bottom + 1;
+            // If any matches found on current page, ensure searchHeight
+            // early (instead of on the next match, which may be far or none)
+            searchHeightCheckStartOnExistingMatch = true;
         } else if ( origin == -1 ) {
             // from the first page to current page
             // end = rc.top + 1;
@@ -4093,7 +4100,7 @@ static int findText(lua_State *L) {
     }
     CRLog::debug("CRViewDialog::findText: Current page: %d .. %d", rc.top, rc.bottom);
     CRLog::debug("CRViewDialog::findText: searching for text '%s' from %d to %d origin %d", LCSTR(pattern), start, end, origin );
-    if ( doc->text_view->getDocument()->findText( pattern, caseInsensitive, reverse, start, end, matches, maxHits, searchHeight, searchHeightCheckStartY, patternIsRegex, searchFlags ) ) {
+    if ( doc->text_view->getDocument()->findText( pattern, caseInsensitive, reverse, start, end, matches, maxHits, searchHeight, searchHeightCheckStartY, patternIsRegex, searchFlags, searchHeightCheckStartOnExistingMatch ) ) {
         CRLog::debug("CRViewDialog::findText: pattern found");
         doc->text_view->clearSelection();
         doc->text_view->selectRanges( matches );
