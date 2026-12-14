@@ -4,6 +4,24 @@ local Blitbuffer = require("ffi/blitbuffer")
 local ffi = require("ffi")
 
 describe("Blitbuffer unit tests", function()
+    local W, H = 37, 29
+
+    -- A buffer of the type with every byte set from a fixed pattern
+    local function patterned(bbtype, rotation, inverse)
+        local bb = Blitbuffer.new(W, H, bbtype)
+        local p = ffi.cast("uint8_t *", bb.data)
+        for i = 0, tonumber(bb.stride) * bb.h - 1 do
+            p[i] = (i * 37 + 11) % 256
+        end
+        bb:setRotation(rotation)
+        bb:setInverse(inverse)
+        return bb
+    end
+
+    local function bytes(bb)
+        return ffi.string(bb.data, tonumber(bb.stride) * bb.h)
+    end
+
     describe("Saturation transform", function()
         it("should preserve neutral saturation exactly", function()
             local bb = Blitbuffer.new(1, 1, Blitbuffer.TYPE_BBRGB24)
@@ -798,7 +816,6 @@ describe("Blitbuffer unit tests", function()
             end
         end
 
-        local W, H = 37, 29
         local types = {
             Blitbuffer.TYPE_BB4, Blitbuffer.TYPE_BB8, Blitbuffer.TYPE_BB8A,
             Blitbuffer.TYPE_BBRGB16, Blitbuffer.TYPE_BBRGB24, Blitbuffer.TYPE_BBRGB32,
@@ -811,22 +828,6 @@ describe("Blitbuffer unit tests", function()
             Blitbuffer.Color8A(0x33, 0x80),
             Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0x7F),
         }
-
-        -- A buffer of the type with every byte set from a fixed pattern
-        local function patterned(bbtype, rotation, inverse)
-            local bb = Blitbuffer.new(W, H, bbtype)
-            local p = ffi.cast("uint8_t *", bb.data)
-            for i = 0, tonumber(bb.stride) * bb.h - 1 do
-                p[i] = (i * 37 + 11) % 256
-            end
-            bb:setRotation(rotation)
-            bb:setInverse(inverse)
-            return bb
-        end
-
-        local function bytes(bb)
-            return ffi.string(bb.data, tonumber(bb.stride) * bb.h)
-        end
 
         -- Each combination of type, rotation, inverse, C blitter and color: draw with the new and
         -- the reference function onto identical buffers and compare every byte
@@ -911,6 +912,46 @@ describe("Blitbuffer unit tests", function()
             jit.on()
             bb:free()
             assert.are.equal(1, calls)
+        end)
+    end)
+
+    describe("C blitter on BBRGB24", function()
+        -- Draws on two identical BBRGB24 buffers, with the C blitter and without, and compares every byte
+        local function sameAsLua(rotation, draw, label)
+            local orig_cbb = Blitbuffer:getUseCBB()
+            local a = patterned(Blitbuffer.TYPE_BBRGB24, rotation, 0)
+            local b = patterned(Blitbuffer.TYPE_BBRGB24, rotation, 0)
+            draw(a)
+            Blitbuffer:setUseCBB(false)
+            draw(b)
+            Blitbuffer:setUseCBB(orig_cbb)
+            assert.is_true(bytes(a) == bytes(b), label)
+            a:free()
+            b:free()
+        end
+
+        it("should alpha blit into BBRGB24 as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BBRGB16,
+                Blitbuffer.TYPE_BBRGB24,
+            }
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for _, method in ipairs({ "alphablitFrom", "pmulalphablitFrom" }) do
+                for _, bbtype in ipairs(types) do
+                    for src_rotation = 0, 3 do
+                        local src = patterned(bbtype, src_rotation, 0)
+                        for rotation = 0, 3 do
+                            for name, rect in pairs(rects) do
+                                sameAsLua(rotation, function(bb) bb[method](bb, src, unpack(rect)) end,
+                                    string.format("%s, source type %d, rotation %d, source rotation %d, %s",
+                                        method, bbtype, rotation, src_rotation, name))
+                            end
+                        end
+                        src:free()
+                    end
+                end
+            end
         end)
     end)
 end)

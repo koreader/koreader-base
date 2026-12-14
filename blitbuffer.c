@@ -2078,16 +2078,11 @@ void BB_alpha_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict s
             break;
         case TYPE_BBRGB24:
             switch (sbb_type) {
+                case TYPE_BB8:
+                case TYPE_BBRGB16:
                 case TYPE_BBRGB24:
-                    for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                        for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
-                            ColorRGB24 * restrict dstptr;
-                            BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                            const ColorRGB24 * restrict srcptr;
-                            BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
-                            *dstptr = *srcptr;
-                        }
-                    }
+                    // No alpha channel: a plain copy
+                    BB_blit_to_BB24(src, dst, dest_x, dest_y, offs_x, offs_y, w, h);
                     break;
                 default:
                     fprintf(stderr, "%s: incompatible bb (dst: BBRGB24, src: %s) in file %s, line %d!\n",
@@ -2523,16 +2518,11 @@ void BB_pmulalpha_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restri
             break;
         case TYPE_BBRGB24:
             switch (sbb_type) {
+                case TYPE_BB8:
+                case TYPE_BBRGB16:
                 case TYPE_BBRGB24:
-                    for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                        for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
-                            ColorRGB24 * restrict dstptr;
-                            BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                            const ColorRGB24 * restrict srcptr;
-                            BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
-                            *dstptr = *srcptr;
-                        }
-                    }
+                    // No alpha channel: a plain copy
+                    BB_blit_to_BB24(src, dst, dest_x, dest_y, offs_x, offs_y, w, h);
                     break;
                 default:
                     fprintf(stderr, "%s: incompatible bb (dst: BBRGB24, src: %s) in file %s, line %d!\n",
