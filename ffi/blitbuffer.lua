@@ -746,6 +746,10 @@ function BB_mt.__index:canUseCbbInverted(other)
         return false
     end
     local bbtype = self:getType()
+    -- BBRGB24 also takes BBRGB32, inverted while copied (BB_invert_blit_from)
+    if bbtype == TYPE_BBRGB24 and other:getType() == TYPE_BBRGB32 then
+        return true
+    end
     return bbtype == other:getType() and (bbtype == TYPE_BB8 or bbtype == TYPE_BBRGB24 or bbtype == TYPE_BBRGB32)
 end
 
@@ -1582,7 +1586,6 @@ end
 function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height)
     local dtype, stype = self:getType(), source:getType()
     local same_type = dtype == stype
-    -- BB_invert_blit_from aborts on mismatched types, so copy then invert instead.
     -- Leave BB4 to Lua, as BB_blit_to doesn't support it.
     if self:canUseCbbTogether(source)
             and (same_type or (dtype ~= TYPE_BB4 and stype ~= TYPE_BB4)) then
@@ -1590,7 +1593,9 @@ function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, wi
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
-        if same_type then
+        -- BB_invert_blit_from takes the same type, and BBRGB32 into BBRGB24.
+        -- It aborts on other mismatched types, so those copy then invert instead.
+        if same_type or (dtype == TYPE_BBRGB24 and stype == TYPE_BBRGB32) then
             cblitbuffer.BB_invert_blit_from(ffi.cast(P_BlitBuffer, self),
                 ffi.cast(P_BlitBuffer_ROData, source),
                 dest_x, dest_y, offs_x, offs_y, width, height)
