@@ -2902,15 +2902,26 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
             }
             break;
         case TYPE_BBRGB24:
-            for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
-                    ColorRGB24 * restrict dstptr;
-                    BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                    const ColorRGB24 * restrict srcptr;
-                    BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
-                    dstptr->r = srcptr->r ^ 0xFF;
-                    dstptr->g = srcptr->g ^ 0xFF;
-                    dstptr->b = srcptr->b ^ 0xFF;
+            if (sbb_rotation == 0 && dbb_rotation == 0) {
+                // Scanline per scanline
+                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                    const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 3U;
+                    uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
+                    for (unsigned int i = 0; i < w * 3U; i++) {
+                        dstp[i] = srcp[i] ^ 0xFF;
+                    }
+                }
+            } else {
+                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                    for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                        ColorRGB24 * restrict dstptr;
+                        BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                        const ColorRGB24 * restrict srcptr;
+                        BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
+                        dstptr->r = srcptr->r ^ 0xFF;
+                        dstptr->g = srcptr->g ^ 0xFF;
+                        dstptr->b = srcptr->b ^ 0xFF;
+                    }
                 }
             }
             break;
