@@ -1154,6 +1154,26 @@ describe("Blitbuffer unit tests", function()
             end
         end)
 
+        it("should paint on a flagged BBRGB24 as the Lua blitter does", function()
+            local draws = {
+                paintRect = function(bb, rect) bb:paintRect(rect[1], rect[2], rect[3], rect[4], Blitbuffer.Color8(0x40)) end,
+                paintRectRGB32 = function(bb, rect)
+                    bb:paintRectRGB32(rect[1], rect[2], rect[3], rect[4], Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0xFF))
+                end,
+            }
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            for method, draw in pairs(draws) do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb)
+                            bb:setInverse(1)
+                            draw(bb, rect)
+                        end, string.format("%s, rotation %d, %s", method, rotation, name))
+                    end
+                end
+            end
+        end)
+
         it("should blend gray over BBRGB24 as the Lua blitter does", function()
             local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
             for _, method in ipairs({ "lightenRect", "darkenRect" }) do
