@@ -1020,16 +1020,23 @@ describe("Blitbuffer unit tests", function()
         end)
 
         it("should copy into BBRGB24 as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BBRGB24,
+                Blitbuffer.TYPE_BBRGB32,
+            }
             local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
-            for src_rotation = 0, 3 do
-                local src = source(Blitbuffer.TYPE_BBRGB24, src_rotation)
-                for rotation = 0, 3 do
-                    for name, rect in pairs(rects) do
-                        sameAsLua(rotation, function(bb) bb:blitFrom(src, unpack(rect)) end,
-                            string.format("rotation %d, source rotation %d, %s", rotation, src_rotation, name))
+            for _, bbtype in ipairs(types) do
+                for src_rotation = 0, 3 do
+                    local src = source(bbtype, src_rotation)
+                    for rotation = 0, 3 do
+                        for name, rect in pairs(rects) do
+                            sameAsLua(rotation, function(bb) bb:blitFrom(src, unpack(rect)) end,
+                                string.format("source type %d, rotation %d, source rotation %d, %s",
+                                    bbtype, rotation, src_rotation, name))
+                        end
                     end
+                    src:free()
                 end
-                src:free()
             end
         end)
 
