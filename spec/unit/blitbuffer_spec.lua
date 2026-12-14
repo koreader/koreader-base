@@ -764,14 +764,15 @@ describe("Blitbuffer unit tests", function()
     end)
 
     describe("invertRect", function()
+        local types = {
+            Blitbuffer.TYPE_BB8,
+            Blitbuffer.TYPE_BB8A,
+            Blitbuffer.TYPE_BBRGB16,
+            Blitbuffer.TYPE_BBRGB24,
+            Blitbuffer.TYPE_BBRGB32,
+        }
+
         it("should stay within a full-width viewport as the Lua blitter does", function()
-            local types = {
-                Blitbuffer.TYPE_BB8,
-                Blitbuffer.TYPE_BB8A,
-                Blitbuffer.TYPE_BBRGB16,
-                Blitbuffer.TYPE_BBRGB24,
-                Blitbuffer.TYPE_BBRGB32,
-            }
             local orig_cbb = Blitbuffer:getUseCBB()
             for _, bbtype in ipairs(types) do
                 local results = {}
@@ -783,6 +784,28 @@ describe("Blitbuffer unit tests", function()
                     bb:free()
                 end
                 assert.is_true(results[1] == results[2], string.format("type %d", bbtype))
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+        end)
+
+        it("should invert a flagged buffer as the Lua blitter does", function()
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            local orig_cbb = Blitbuffer:getUseCBB()
+            for _, bbtype in ipairs(types) do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        local results = {}
+                        for _, use_cbb in ipairs({ orig_cbb, false }) do
+                            Blitbuffer:setUseCBB(use_cbb)
+                            local bb = patterned(bbtype, rotation, 1)
+                            bb:invertRect(rect[1], rect[2], rect[3], rect[4])
+                            table.insert(results, bytes(bb))
+                            bb:free()
+                        end
+                        assert.is_true(results[1] == results[2],
+                            string.format("type %d, rotation %d, %s", bbtype, rotation, name))
+                    end
+                end
             end
             Blitbuffer:setUseCBB(orig_cbb)
         end)
