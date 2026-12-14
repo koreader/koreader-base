@@ -763,6 +763,30 @@ describe("Blitbuffer unit tests", function()
         end)
     end)
 
+    describe("invertRect", function()
+        it("should stay within a full-width viewport as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BB8A,
+                Blitbuffer.TYPE_BBRGB16,
+                Blitbuffer.TYPE_BBRGB24,
+                Blitbuffer.TYPE_BBRGB32,
+            }
+            local orig_cbb = Blitbuffer:getUseCBB()
+            for _, bbtype in ipairs(types) do
+                local results = {}
+                for _, use_cbb in ipairs({ orig_cbb, false }) do
+                    Blitbuffer:setUseCBB(use_cbb)
+                    local bb = patterned(bbtype, 0, 0)
+                    bb:viewport(0, 2, 20, 11):invertRect(0, 0, 20, 11)
+                    table.insert(results, bytes(bb))
+                    bb:free()
+                end
+                assert.is_true(results[1] == results[2], string.format("type %d", bbtype))
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+        end)
+    end)
     describe("rounded shapes", function()
         -- The pixel-at-a-time paintCircle and paintRoundedCorner these replaced, as the reference
         local function refPaintCircle(bb, center_x, center_y, r, c, w)

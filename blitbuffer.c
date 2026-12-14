@@ -958,11 +958,11 @@ void BB_invert_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, un
     const int bb_type = GET_BB_TYPE(bb);
     switch (bb_type) {
         case TYPE_BB8:
-            if (rx == 0 && rw == bb->w) {
+            if (rx == 0 && rw == bb->w && bb->stride == rw) {
                 // Single step for contiguous scanlines
                 //fprintf(stdout, "%s: Full BB8 invertRect\n", __FUNCTION__);
                 uint8_t * restrict p = bb->data + bb->stride*ry;
-                size_t px_count = bb->pixel_stride*rh;
+                size_t px_count = (size_t) rw * rh;
                 while (px_count--) {
                     *p++ ^= 0xFF;
                 }
@@ -979,11 +979,11 @@ void BB_invert_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, un
             }
             break;
         case TYPE_BB8A:
-            if (rx == 0 && rw == bb->w) {
+            if (rx == 0 && rw == bb->w && bb->stride == (rw << 1U)) {
                 // Single step for contiguous scanlines
                 //fprintf(stdout, "%s: Full BB8A invertRect\n", __FUNCTION__);
                 uint16_t * restrict p = (uint16_t*) (bb->data + bb->stride*ry);
-                size_t px_count = bb->pixel_stride*rh;
+                size_t px_count = (size_t) rw * rh;
                 while (px_count--) {
                     *p++ ^= 0x00FF;
                 }
@@ -1001,11 +1001,11 @@ void BB_invert_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, un
             break;
         case TYPE_BBRGB16:
             // NOTE: Not actually accurate, but RGB565 is the worst.
-            if (rx == 0 && rw == bb->w) {
+            if (rx == 0 && rw == bb->w && bb->stride == (rw << 1U)) {
                 // Single step for contiguous scanlines
                 //fprintf(stdout, "%s: Full BBRGB16 invertRect\n", __FUNCTION__);
                 uint16_t * restrict p = (uint16_t*) (bb->data + bb->stride*ry);
-                size_t px_count = bb->pixel_stride*rh;
+                size_t px_count = (size_t) rw * rh;
                 while (px_count--) {
                     *p++ ^= 0xFFFF;
                 }
@@ -1022,11 +1022,11 @@ void BB_invert_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, un
             }
             break;
         case TYPE_BBRGB24:
-            if (rx == 0 && rw == bb->w) {
+            if (rx == 0 && rw == bb->w && bb->stride == rw * 3U) {
                 // Single step for contiguous scanlines
                 //fprintf(stdout, "%s: Full BBRGB24 invertRect\n", __FUNCTION__);
                 uint8_t * restrict p = bb->data + bb->stride*ry;
-                size_t px_count = bb->pixel_stride*rh;
+                size_t px_count = (size_t) rw * rh;
                 while (px_count--) {
                     *p++ ^= 0xFF;
                     *p++ ^= 0xFF;
@@ -1047,11 +1047,11 @@ void BB_invert_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, un
             }
             break;
         case TYPE_BBRGB32:
-            if (rx == 0 && rw == bb->w) {
+            if (rx == 0 && rw == bb->w && bb->stride == (rw << 2U)) {
                 // Single step for contiguous scanlines
                 //fprintf(stdout, "%s: Full BBRGB32 invertRect\n", __FUNCTION__);
                 uint32_t * restrict p = (uint32_t*) (bb->data + bb->stride*ry);
-                size_t px_count = bb->pixel_stride*rh;
+                size_t px_count = (size_t) rw * rh;
                 while (px_count--) {
                     *p++ ^= 0x00FFFFFF;
                 }
