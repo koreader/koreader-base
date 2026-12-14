@@ -726,6 +726,7 @@ end
 if os.getenv("IS_ANDROID") then
     BB_mt.__index.canUseCbbTogether = BB.getUseCBB
     BB_mt.__index.canUseCbb = BB.getUseCBB
+    BB_mt.__index.canUseCbbColor = BB.getUseCBB
 else
     -- Determine if a pair of buffers can use CBB in relation to each other, or whether CBB is used at all.
     -- Used to skip unsupported modes such as unrelated inverses.
@@ -737,6 +738,15 @@ else
     -- The C blitter doesn't honor the invert flag, in which case we fall back to Lua.
     function BB_mt.__index:canUseCbb()
         return use_cblitbuffer and self:getInverse() == 0
+    end
+
+    -- On a flagged BBRGB24, C given the inverted color writes what the Lua setters would (both work per channel).
+    -- Returns whether to use C, and whether to invert the color for it.
+    function BB_mt.__index:canUseCbbColor()
+        if self:getInverse() == 0 then
+            return use_cblitbuffer, false
+        end
+        return use_cblitbuffer and self:getType() == TYPE_BBRGB24, true
     end
 end
 
@@ -1917,9 +1927,12 @@ function BB_mt.__index:paintRect(x, y, w, h, value, setter)
     value = value or Color8(0)
     x, y, w, h = self:getBoundedRect(x, y, w, h)
     if w <= 0 or h <= 0 then return end
-    if self:canUseCbb() and setter == self.setPixel then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb and setter == self.setPixel then
+        local v = value:getColor8()
+        if inv then v = v:invert() end
         cblitbuffer.BB_fill_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, value:getColor8().a)
+            x, y, w, h, v.a)
     else
         -- We can only do fast filling when there's no complex processing involved (i.e., simple setPixel only)
         if setter == self.setPixel then
@@ -2041,9 +2054,10 @@ function BB_mt.__index:paintRectRGB32(x, y, w, h, color, setter)
     if w <= 0 or h <= 0 then return end
     -- Type coercion for safety
     local c = color and color:getColorRGB32() or ColorRGB32(0x80, 0x80, 0x80, 0xFF)
-    if self:canUseCbb() and setter == self.setPixel then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb and setter == self.setPixel then
         cblitbuffer.BB_fill_rect_RGB32(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, c)
+            x, y, w, h, inv and c:invert() or c)
     else
         -- We can only do fast filling when there's no complex processing involved (i.e., simple setPixel only)
         local bbtype = self:getType()
