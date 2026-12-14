@@ -638,6 +638,35 @@ void BB_fill_rect_RGB32(BlitBuffer * restrict bb, unsigned int x, unsigned int y
 void BB_blend_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, unsigned int w, unsigned int h, const Color8A * restrict color) {
     const int bb_type = GET_BB_TYPE(bb);
     const int bb_rotation = GET_BB_ROTATION(bb);
+    unsigned int rx, ry, rw, rh;
+    // Compute rotated rectangle coordinates & size
+    switch (bb_rotation) {
+        case 0:
+                rx = x;
+                ry = y;
+                rw = w;
+                rh = h;
+                break;
+        case 1:
+                rx = bb->w - (y + h);
+                ry = x;
+                rw = h;
+                rh = w;
+                break;
+        case 2:
+                rx = bb->w - (x + w);
+                ry = bb->h - (y + h);
+                rw = w;
+                rh = h;
+                break;
+        case 3:
+                rx = y;
+                ry = bb->h - (x + w);
+                rw = h;
+                rh = w;
+                break;
+    }
+
     const uint8_t alpha = color->alpha;
     const uint8_t ainv = alpha ^ 0xFF;
     switch (bb_type) {
@@ -673,23 +702,11 @@ void BB_blend_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, uns
             }
             break;
         case TYPE_BBRGB24:
-            if (bb_rotation == 0) {
-                // Scanline per scanline
-                for (unsigned int j = y; j < y + h; j++) {
-                    uint8_t * restrict p = bb->data + bb->stride*j + (x * 3U);
-                    for (unsigned int i = 0; i < w * 3U; i++) {
-                        p[i] = (uint8_t) DIV_255(p[i] * ainv + color->a * alpha);
-                    }
-                }
-            } else {
-                for (unsigned int j = y; j < y + h; j++) {
-                    for (unsigned int i = x; i < x + w; i++) {
-                        ColorRGB24 * restrict dstptr;
-                        BB_GET_PIXEL(bb, bb_rotation, ColorRGB24, i, j, &dstptr);
-                        dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + color->a * alpha);
-                        dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + color->a * alpha);
-                        dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + color->a * alpha);
-                    }
+            // Scanline per scanline
+            for (unsigned int j = ry; j < ry + rh; j++) {
+                uint8_t * restrict p = bb->data + bb->stride*j + (rx * 3U);
+                for (unsigned int i = 0; i < rw * 3U; i++) {
+                    p[i] = (uint8_t) DIV_255(p[i] * ainv + color->a * alpha);
                 }
             }
             break;
