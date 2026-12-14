@@ -1767,7 +1767,8 @@ invert a rectangle within the buffer
 function BB_mt.__index:invertRect(x, y, w, h)
     x, y, w, h = self:getBoundedRect(x, y, w, h)
     if w <= 0 or h <= 0 then return end
-    if self:canUseCbb() then
+    -- Inverting gives the same bytes whichever way the buffer is flagged
+    if use_cblitbuffer then
         cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
             x, y, w, h)
     else
