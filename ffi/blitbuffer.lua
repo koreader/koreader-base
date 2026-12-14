@@ -2580,11 +2580,12 @@ NOTE: Used to be called dimRect because it effectively makes black text dimmer.
 --]]
 function BB_mt.__index:lightenRect(x, y, w, h, by)
     local color = Color8A(0xFF, 0xFF*(by or 0.5))
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, color)
+            x, y, w, h, inv and color:invert() or color)
     else
         self:paintRect(x, y, w, h, color, self.setPixelBlend)
     end
@@ -2602,11 +2603,12 @@ Darken color values in a rectangular area
 --]]
 function BB_mt.__index:darkenRect(x, y, w, h, by)
     local color = Color8A(0, 0xFF*(by or 0.5))
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, color)
+            x, y, w, h, inv and color:invert() or color)
     else
         self:paintRect(x, y, w, h, color, self.setPixelBlend)
     end
