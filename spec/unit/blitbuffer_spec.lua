@@ -916,6 +916,26 @@ describe("Blitbuffer unit tests", function()
     end)
 
     describe("C blitter on BBRGB24", function()
+        -- A patterned buffer whose alpha bytes are clear, opaque and semi-transparent in turn
+        -- (pmul: its gray scaled by alpha, as in a premultiplied image)
+        local function source(bbtype, rotation, pmul)
+            local bb = patterned(bbtype, rotation, 0)
+            if bbtype == Blitbuffer.TYPE_BB8A then
+                local alphas = { 0x00, 0xFF, 0x7F, 0x33 }
+                for y = 0, bb.h - 1 do
+                    for x = 0, bb.w - 1 do
+                        local px = ffi.cast("uint8_t *", bb.data) + y * tonumber(bb.stride) + x * 2
+                        local a = alphas[(x + y) % 4 + 1]
+                        px[1] = a
+                        if pmul then
+                            px[0] = math.floor(px[0] * a / 255)
+                        end
+                    end
+                end
+            end
+            return bb
+        end
+
         -- Draws on two identical BBRGB24 buffers, with the C blitter and without, and compares every byte
         local function sameAsLua(rotation, draw, label)
             local orig_cbb = Blitbuffer:getUseCBB()
@@ -933,6 +953,7 @@ describe("Blitbuffer unit tests", function()
         it("should alpha blit into BBRGB24 as the Lua blitter does", function()
             local types = {
                 Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BB8A,
                 Blitbuffer.TYPE_BBRGB16,
                 Blitbuffer.TYPE_BBRGB24,
             }
@@ -940,7 +961,7 @@ describe("Blitbuffer unit tests", function()
             for _, method in ipairs({ "alphablitFrom", "pmulalphablitFrom" }) do
                 for _, bbtype in ipairs(types) do
                     for src_rotation = 0, 3 do
-                        local src = patterned(bbtype, src_rotation, 0)
+                        local src = source(bbtype, src_rotation, method == "pmulalphablitFrom")
                         for rotation = 0, 3 do
                             for name, rect in pairs(rects) do
                                 sameAsLua(rotation, function(bb) bb[method](bb, src, unpack(rect)) end,
