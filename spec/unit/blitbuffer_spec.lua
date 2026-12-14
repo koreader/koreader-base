@@ -1080,6 +1080,17 @@ describe("Blitbuffer unit tests", function()
                 end
             end
         end)
+
+        it("should multiply BBRGB24 as the Lua blitter does", function()
+            local color = Blitbuffer.ColorRGB24(0xE0, 0x40, 0x20)
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            for rotation = 0, 3 do
+                for name, rect in pairs(rects) do
+                    sameAsLua(rotation, function(bb) bb:multiplyRectRGB(rect[1], rect[2], rect[3], rect[4], color) end,
+                        string.format("rotation %d, %s", rotation, name))
+                end
+            end
+        end)
     end)
 end)
 
