@@ -1057,6 +1057,18 @@ describe("Blitbuffer unit tests", function()
             src:free()
             assert.is_true(results[1] == results[2])
         end)
+
+        it("should blend gray over BBRGB24 as the Lua blitter does", function()
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            for _, method in ipairs({ "lightenRect", "darkenRect" }) do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb) bb[method](bb, unpack(rect)) end,
+                            string.format("%s, rotation %d, %s", method, rotation, name))
+                    end
+                end
+            end
+        end)
     end)
 end)
 
