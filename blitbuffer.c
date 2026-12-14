@@ -3068,25 +3068,48 @@ void BB_color_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict s
             }
             break;
         case TYPE_BBRGB24:
-            for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
-                    uint8_t alpha;
-                    SET_ALPHA_FROM_A(src, sbb_type, sbb_rotation, o_x, o_y, &alpha);
-                    if (alpha == 0) {
-                        // NOP
-                    } else if (alpha == 0xFF) {
-                        ColorRGB24 * restrict dstptr;
-                        BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                        dstptr->r = color->a;
-                        dstptr->g = color->a;
-                        dstptr->b = color->a;
-                    } else {
-                        const uint8_t ainv = alpha ^ 0xFF;
-                        ColorRGB24 * restrict dstptr;
-                        BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                        dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + color->a * alpha);
-                        dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + color->a * alpha);
-                        dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + color->a * alpha);
+            if (sbb_type == TYPE_BB8 && sbb_rotation == 0 && dbb_rotation == 0) {
+                // Scanline per scanline
+                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                    const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x;
+                    uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
+                    for (unsigned int i = 0; i < w; i++) {
+                        const uint8_t alpha = srcp[i];
+                        if (alpha == 0) {
+                            // NOP
+                        } else if (alpha == 0xFF) {
+                            dstp[i * 3U] = color->a;
+                            dstp[i * 3U + 1U] = color->a;
+                            dstp[i * 3U + 2U] = color->a;
+                        } else {
+                            const uint8_t ainv = alpha ^ 0xFF;
+                            dstp[i * 3U] = (uint8_t) DIV_255(dstp[i * 3U] * ainv + color->a * alpha);
+                            dstp[i * 3U + 1U] = (uint8_t) DIV_255(dstp[i * 3U + 1U] * ainv + color->a * alpha);
+                            dstp[i * 3U + 2U] = (uint8_t) DIV_255(dstp[i * 3U + 2U] * ainv + color->a * alpha);
+                        }
+                    }
+                }
+            } else {
+                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                    for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                        uint8_t alpha;
+                        SET_ALPHA_FROM_A(src, sbb_type, sbb_rotation, o_x, o_y, &alpha);
+                        if (alpha == 0) {
+                            // NOP
+                        } else if (alpha == 0xFF) {
+                            ColorRGB24 * restrict dstptr;
+                            BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                            dstptr->r = color->a;
+                            dstptr->g = color->a;
+                            dstptr->b = color->a;
+                        } else {
+                            const uint8_t ainv = alpha ^ 0xFF;
+                            ColorRGB24 * restrict dstptr;
+                            BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                            dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + color->a * alpha);
+                            dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + color->a * alpha);
+                            dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + color->a * alpha);
+                        }
                     }
                 }
             }

@@ -1091,6 +1091,29 @@ describe("Blitbuffer unit tests", function()
                 end
             end
         end)
+
+        it("should colorize into BBRGB24 as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BB8A,
+            }
+            local color = Blitbuffer.Color8(0x40)
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for _, bbtype in ipairs(types) do
+                for src_rotation = 0, 3 do
+                    local src = source(bbtype, src_rotation)
+                    for rotation = 0, 3 do
+                        for name, rect in pairs(rects) do
+                            sameAsLua(rotation, function(bb)
+                                bb:colorblitFrom(src, rect[1], rect[2], rect[3], rect[4], rect[5], rect[6], color)
+                            end, string.format("source type %d, rotation %d, source rotation %d, %s",
+                                bbtype, rotation, src_rotation, name))
+                        end
+                    end
+                    src:free()
+                end
+            end
+        end)
     end)
 end)
 
