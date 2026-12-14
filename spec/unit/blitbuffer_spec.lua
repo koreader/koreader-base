@@ -1105,6 +1105,20 @@ describe("Blitbuffer unit tests", function()
             assert.is_true(results[1] == results[2])
         end)
 
+        it("should copy and invert into BBRGB24 as the Lua blitter does", function()
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for src_rotation = 0, 3 do
+                local src = source(Blitbuffer.TYPE_BBRGB24, src_rotation)
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb) bb:invertblitFrom(src, unpack(rect)) end,
+                            string.format("rotation %d, source rotation %d, %s", rotation, src_rotation, name))
+                    end
+                end
+                src:free()
+            end
+        end)
+
         it("should blend gray over BBRGB24 as the Lua blitter does", function()
             local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
             for _, method in ipairs({ "lightenRect", "darkenRect" }) do
