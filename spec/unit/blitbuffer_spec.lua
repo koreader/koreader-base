@@ -1193,21 +1193,45 @@ describe("Blitbuffer unit tests", function()
         it("should blend RGB32 over BBRGB24 as the Lua blitter does", function()
             local color = Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0x7F)
             local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
-            for rotation = 0, 3 do
-                for name, rect in pairs(rects) do
-                    sameAsLua(rotation, function(bb) bb:blendRectRGB32(rect[1], rect[2], rect[3], rect[4], color) end,
-                        string.format("rotation %d, %s", rotation, name))
+            for inverse = 0, 1 do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb)
+                            bb:setInverse(inverse)
+                            bb:blendRectRGB32(rect[1], rect[2], rect[3], rect[4], color)
+                        end, string.format("inverse %d, rotation %d, %s", inverse, rotation, name))
+                    end
                 end
             end
+        end)
+
+        it("should blend RGB32 over a flagged BB8 as the Lua blitter does", function()
+            -- Lua grays the color then inverts it, so C given the inverted color would round differently
+            local color = Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0x7F)
+            local orig_cbb = Blitbuffer:getUseCBB()
+            local results = {}
+            for _, use_cbb in ipairs({ orig_cbb, false }) do
+                Blitbuffer:setUseCBB(use_cbb)
+                local bb = patterned(Blitbuffer.TYPE_BB8, 0, 1)
+                bb:blendRectRGB32(3, 2, 20, 11, color)
+                table.insert(results, bytes(bb))
+                bb:free()
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+            assert.is_true(results[1] == results[2])
         end)
 
         it("should multiply BBRGB24 as the Lua blitter does", function()
             local color = Blitbuffer.ColorRGB24(0xE0, 0x40, 0x20)
             local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
-            for rotation = 0, 3 do
-                for name, rect in pairs(rects) do
-                    sameAsLua(rotation, function(bb) bb:multiplyRectRGB(rect[1], rect[2], rect[3], rect[4], color) end,
-                        string.format("rotation %d, %s", rotation, name))
+            for inverse = 0, 1 do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb)
+                            bb:setInverse(inverse)
+                            bb:multiplyRectRGB(rect[1], rect[2], rect[3], rect[4], color)
+                        end, string.format("inverse %d, rotation %d, %s", inverse, rotation, name))
+                    end
                 end
             end
         end)
