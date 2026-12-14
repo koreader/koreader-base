@@ -750,13 +750,25 @@ void BB_blend_RGB32_over_rect(BlitBuffer * restrict bb, unsigned int x, unsigned
             }
             break;
         case TYPE_BBRGB24:
-            for (unsigned int j = y; j < y + h; j++) {
-                for (unsigned int i = x; i < x + w; i++) {
-                    ColorRGB24 * restrict dstptr;
-                    BB_GET_PIXEL(bb, bb_rotation, ColorRGB24, i, j, &dstptr);
-                    dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + color->r * alpha);
-                    dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + color->g * alpha);
-                    dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + color->b * alpha);
+            if (bb_rotation == 0) {
+                // Scanline per scanline
+                for (unsigned int j = y; j < y + h; j++) {
+                    uint8_t * restrict p = bb->data + bb->stride*j + (x * 3U);
+                    for (unsigned int i = 0; i < w; i++) {
+                        p[i * 3U] = (uint8_t) DIV_255(p[i * 3U] * ainv + color->r * alpha);
+                        p[i * 3U + 1U] = (uint8_t) DIV_255(p[i * 3U + 1U] * ainv + color->g * alpha);
+                        p[i * 3U + 2U] = (uint8_t) DIV_255(p[i * 3U + 2U] * ainv + color->b * alpha);
+                    }
+                }
+            } else {
+                for (unsigned int j = y; j < y + h; j++) {
+                    for (unsigned int i = x; i < x + w; i++) {
+                        ColorRGB24 * restrict dstptr;
+                        BB_GET_PIXEL(bb, bb_rotation, ColorRGB24, i, j, &dstptr);
+                        dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + color->r * alpha);
+                        dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + color->g * alpha);
+                        dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + color->b * alpha);
+                    }
                 }
             }
             break;
