@@ -319,6 +319,36 @@ static inline unsigned int BB_GET_HEIGHT(BlitBuffer * restrict bb) {
     }
 }
 
+static inline void BB_GET_ROTATED_RECT(BlitBuffer * restrict bb, int rotation, unsigned int x, unsigned int y, unsigned int w, unsigned int h,
+        unsigned int * restrict rx, unsigned int * restrict ry, unsigned int * restrict rw, unsigned int * restrict rh) {
+    switch (rotation) {
+        case 0:
+            *rx = x;
+            *ry = y;
+            *rw = w;
+            *rh = h;
+            break;
+        case 1:
+            *rx = bb->w - (y + h);
+            *ry = x;
+            *rw = h;
+            *rh = w;
+            break;
+        case 2:
+            *rx = bb->w - (x + w);
+            *ry = bb->h - (y + h);
+            *rw = w;
+            *rh = h;
+            break;
+        case 3:
+            *rx = y;
+            *ry = bb->h - (x + w);
+            *rw = h;
+            *rh = w;
+            break;
+    }
+}
+
 void BB_fill(BlitBuffer * restrict bb, uint8_t v) {
     // Handle any target pitch properly
     const int bb_type = GET_BB_TYPE(bb);
@@ -364,32 +394,7 @@ void BB_fill_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, unsi
     const int rotation = GET_BB_ROTATION(bb);
     unsigned int rx, ry, rw, rh;
     // Compute rotated rectangle coordinates & size
-    switch (rotation) {
-        case 0:
-                rx = x;
-                ry = y;
-                rw = w;
-                rh = h;
-                break;
-        case 1:
-                rx = bb->w - (y + h);
-                ry = x;
-                rw = h;
-                rh = w;
-                break;
-        case 2:
-                rx = bb->w - (x + w);
-                ry = bb->h - (y + h);
-                rw = w;
-                rh = h;
-                break;
-        case 3:
-                rx = y;
-                ry = bb->h - (x + w);
-                rw = h;
-                rh = w;
-                break;
-    }
+    BB_GET_ROTATED_RECT(bb, rotation, x, y, w, h, &rx, &ry, &rw, &rh);
 
     // Handle any target pitch properly
     const int bb_type = GET_BB_TYPE(bb);
@@ -503,32 +508,7 @@ void BB_fill_rect_RGB32(BlitBuffer * restrict bb, unsigned int x, unsigned int y
     const int rotation = GET_BB_ROTATION(bb);
     unsigned int rx, ry, rw, rh;
     // Compute rotated rectangle coordinates & size
-    switch (rotation) {
-        case 0:
-                rx = x;
-                ry = y;
-                rw = w;
-                rh = h;
-                break;
-        case 1:
-                rx = bb->w - (y + h);
-                ry = x;
-                rw = h;
-                rh = w;
-                break;
-        case 2:
-                rx = bb->w - (x + w);
-                ry = bb->h - (y + h);
-                rw = w;
-                rh = h;
-                break;
-        case 3:
-                rx = y;
-                ry = bb->h - (x + w);
-                rw = h;
-                rh = w;
-                break;
-    }
+    BB_GET_ROTATED_RECT(bb, rotation, x, y, w, h, &rx, &ry, &rw, &rh);
 
     // Handle any target pitch properly
     const int bb_type = GET_BB_TYPE(bb);
@@ -640,32 +620,7 @@ void BB_blend_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, uns
     const int bb_rotation = GET_BB_ROTATION(bb);
     unsigned int rx, ry, rw, rh;
     // Compute rotated rectangle coordinates & size
-    switch (bb_rotation) {
-        case 0:
-                rx = x;
-                ry = y;
-                rw = w;
-                rh = h;
-                break;
-        case 1:
-                rx = bb->w - (y + h);
-                ry = x;
-                rw = h;
-                rh = w;
-                break;
-        case 2:
-                rx = bb->w - (x + w);
-                ry = bb->h - (y + h);
-                rw = w;
-                rh = h;
-                break;
-        case 3:
-                rx = y;
-                ry = bb->h - (x + w);
-                rw = h;
-                rh = w;
-                break;
-    }
+    BB_GET_ROTATED_RECT(bb, bb_rotation, x, y, w, h, &rx, &ry, &rw, &rh);
 
     const uint8_t alpha = color->alpha;
     const uint8_t ainv = alpha ^ 0xFF;
@@ -729,32 +684,7 @@ void BB_blend_RGB32_over_rect(BlitBuffer * restrict bb, unsigned int x, unsigned
     const int bb_rotation = GET_BB_ROTATION(bb);
     unsigned int rx, ry, rw, rh;
     // Compute rotated rectangle coordinates & size
-    switch (bb_rotation) {
-        case 0:
-                rx = x;
-                ry = y;
-                rw = w;
-                rh = h;
-                break;
-        case 1:
-                rx = bb->w - (y + h);
-                ry = x;
-                rw = h;
-                rh = w;
-                break;
-        case 2:
-                rx = bb->w - (x + w);
-                ry = bb->h - (y + h);
-                rw = w;
-                rh = h;
-                break;
-        case 3:
-                rx = y;
-                ry = bb->h - (x + w);
-                rw = h;
-                rh = w;
-                break;
-    }
+    BB_GET_ROTATED_RECT(bb, bb_rotation, x, y, w, h, &rx, &ry, &rw, &rh);
 
     const uint8_t alpha = color->alpha;
     const uint8_t ainv = alpha ^ 0xFF;
@@ -826,32 +756,7 @@ void BB_blend_RGB_multiply_rect(BlitBuffer * restrict bb, unsigned int x, unsign
     const int bb_rotation = GET_BB_ROTATION(bb);
     unsigned int rx, ry, rw, rh;
     // Compute rotated rectangle coordinates & size
-    switch (bb_rotation) {
-        case 0:
-                rx = x;
-                ry = y;
-                rw = w;
-                rh = h;
-                break;
-        case 1:
-                rx = bb->w - (y + h);
-                ry = x;
-                rw = h;
-                rh = w;
-                break;
-        case 2:
-                rx = bb->w - (x + w);
-                ry = bb->h - (y + h);
-                rw = w;
-                rh = h;
-                break;
-        case 3:
-                rx = y;
-                ry = bb->h - (x + w);
-                rw = h;
-                rh = w;
-                break;
-    }
+    BB_GET_ROTATED_RECT(bb, bb_rotation, x, y, w, h, &rx, &ry, &rw, &rh);
 
     switch (bb_type) {
         case TYPE_BB8:
@@ -1048,32 +953,7 @@ void BB_invert_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, un
     const int rotation = GET_BB_ROTATION(bb);
     unsigned int rx, ry, rw, rh;
     // Compute rotated rectangle coordinates & size
-    switch (rotation) {
-        case 0:
-                rx = x;
-                ry = y;
-                rw = w;
-                rh = h;
-                break;
-        case 1:
-                rx = bb->w - (y + h);
-                ry = x;
-                rw = h;
-                rh = w;
-                break;
-        case 2:
-                rx = bb->w - (x + w);
-                ry = bb->h - (y + h);
-                rw = w;
-                rh = h;
-                break;
-        case 3:
-                rx = y;
-                ry = bb->h - (x + w);
-                rw = h;
-                rh = w;
-                break;
-    }
+    BB_GET_ROTATED_RECT(bb, rotation, x, y, w, h, &rx, &ry, &rw, &rh);
     // Handle any target pitch properly
     const int bb_type = GET_BB_TYPE(bb);
     switch (bb_type) {
