@@ -1616,13 +1616,33 @@ void BB_blit_to_BB24(const BlitBuffer * restrict src, BlitBuffer * restrict dst,
             }
             break;
         case TYPE_BBRGB24:
-            for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
-                    ColorRGB24 * restrict dstptr;
-                    BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                    const ColorRGB24 * restrict srcptr;
-                    BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
-                    *dstptr = *srcptr;
+            // We can only do a fast copy for simple same-to-same blitting without any extra processing.
+            // The cbb codepath ensures setPixel & no invert, so we only check for rotation.
+            if (sbb_rotation == 0 && dbb_rotation == 0) {
+                if (offs_x == 0 && dest_x == 0 && w == src->w && w == dst->w && src->stride == dst->stride && src->stride == w * 3U) {
+                    // Single step for contiguous scanlines (on both sides)
+                    // BBRGB24 is 3 bytes per pixel
+                    const uint8_t * restrict srcp = src->data + src->stride*offs_y;
+                    uint8_t * restrict dstp = dst->data + dst->stride*dest_y;
+                    memcpy(dstp, srcp, src->stride*h);
+                } else {
+                    // Scanline per scanline copy
+                    for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y+h; d_y++, o_y++) {
+                        // BBRGB24 is 3 bytes per pixel
+                        const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 3U;
+                        uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
+                        memcpy(dstp, srcp, w * 3U);
+                    }
+                }
+            } else {
+                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                    for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                        ColorRGB24 * restrict dstptr;
+                        BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                        const ColorRGB24 * restrict srcptr;
+                        BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
+                        *dstptr = *srcptr;
+                    }
                 }
             }
             break;

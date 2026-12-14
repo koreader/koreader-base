@@ -6,12 +6,12 @@ local ffi = require("ffi")
 describe("Blitbuffer unit tests", function()
     local W, H = 37, 29
 
-    -- A buffer of the type with every byte set from a fixed pattern
-    local function patterned(bbtype, rotation, inverse)
+    -- A buffer of the type with every byte set from a fixed pattern (seed: another pattern)
+    local function patterned(bbtype, rotation, inverse, seed)
         local bb = Blitbuffer.new(W, H, bbtype)
         local p = ffi.cast("uint8_t *", bb.data)
         for i = 0, tonumber(bb.stride) * bb.h - 1 do
-            p[i] = (i * 37 + 11) % 256
+            p[i] = (i * 37 + (seed or 11)) % 256
         end
         bb:setRotation(rotation)
         bb:setInverse(inverse)
@@ -956,10 +956,10 @@ describe("Blitbuffer unit tests", function()
     end)
 
     describe("C blitter on BBRGB24", function()
-        -- A patterned buffer whose alpha bytes are clear, opaque and semi-transparent in turn
-        -- (pmul: its colors scaled by alpha, as in a premultiplied image)
+        -- A buffer patterned unlike the destinations, whose alpha bytes are clear, opaque and
+        -- semi-transparent in turn (pmul: its colors scaled by alpha, as in a premultiplied image)
         local function source(bbtype, rotation, pmul)
-            local bb = patterned(bbtype, rotation, 0)
+            local bb = patterned(bbtype, rotation, 0, 101)
             if bbtype == Blitbuffer.TYPE_BB8A or bbtype == Blitbuffer.TYPE_BBRGB32 then
                 local bpp = bbtype == Blitbuffer.TYPE_BB8A and 2 or 4
                 local alphas = { 0x00, 0xFF, 0x7F, 0x33 }
@@ -1017,6 +1017,37 @@ describe("Blitbuffer unit tests", function()
                     end
                 end
             end
+        end)
+
+        it("should copy into BBRGB24 as the Lua blitter does", function()
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for src_rotation = 0, 3 do
+                local src = source(Blitbuffer.TYPE_BBRGB24, src_rotation)
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb) bb:blitFrom(src, unpack(rect)) end,
+                            string.format("rotation %d, source rotation %d, %s", rotation, src_rotation, name))
+                    end
+                end
+                src:free()
+            end
+        end)
+
+        it("should copy between full-width BBRGB24 viewports as the Lua blitter does", function()
+            -- Same width and stride on both sides, but the rows aren't contiguous
+            local src = source(Blitbuffer.TYPE_BBRGB24, 0)
+            local orig_cbb = Blitbuffer:getUseCBB()
+            local results = {}
+            for _, use_cbb in ipairs({ orig_cbb, false }) do
+                Blitbuffer:setUseCBB(use_cbb)
+                local dst = patterned(Blitbuffer.TYPE_BBRGB24, 0, 0)
+                dst:viewport(0, 2, 20, 11):blitFrom(src:viewport(0, 1, 20, 11))
+                table.insert(results, bytes(dst))
+                dst:free()
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+            src:free()
+            assert.is_true(results[1] == results[2])
         end)
     end)
 end)
