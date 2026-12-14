@@ -2110,6 +2110,31 @@ void BB_alpha_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict s
                         }
                     }
                     break;
+                case TYPE_BBRGB32:
+                    for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                        for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                            const ColorRGB32 * restrict srcptr;
+                            BB_GET_PIXEL(src, sbb_rotation, ColorRGB32, o_x, o_y, &srcptr);
+                            const uint8_t alpha = srcptr->alpha;
+                            if (alpha == 0) {
+                                // NOP
+                            } else if (alpha == 0xFF) {
+                                ColorRGB24 * restrict dstptr;
+                                BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                                dstptr->r = srcptr->r;
+                                dstptr->g = srcptr->g;
+                                dstptr->b = srcptr->b;
+                            } else {
+                                const uint8_t ainv = alpha ^ 0xFF;
+                                ColorRGB24 * restrict dstptr;
+                                BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                                dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + srcptr->r * alpha);
+                                dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + srcptr->g * alpha);
+                                dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + srcptr->b * alpha);
+                            }
+                        }
+                    }
+                    break;
                 default:
                     fprintf(stderr, "%s: incompatible bb (dst: BBRGB24, src: %s) in file %s, line %d!\n",
                             __FUNCTION__, get_bbtype_name(sbb_type), __FILE__, __LINE__);
@@ -2572,6 +2597,31 @@ void BB_pmulalpha_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restri
                                 dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + srcptr->a * 0xFF);
                                 dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + srcptr->a * 0xFF);
                                 dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + srcptr->a * 0xFF);
+                            }
+                        }
+                    }
+                    break;
+                case TYPE_BBRGB32:
+                    for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                        for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                            const ColorRGB32 * restrict srcptr;
+                            BB_GET_PIXEL(src, sbb_rotation, ColorRGB32, o_x, o_y, &srcptr);
+                            const uint8_t alpha = srcptr->alpha;
+                            if (alpha == 0) {
+                                // NOP
+                            } else if (alpha == 0xFF) {
+                                ColorRGB24 * restrict dstptr;
+                                BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                                dstptr->r = srcptr->r;
+                                dstptr->g = srcptr->g;
+                                dstptr->b = srcptr->b;
+                            } else {
+                                const uint8_t ainv = alpha ^ 0xFF;
+                                ColorRGB24 * restrict dstptr;
+                                BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                                dstptr->r = (uint8_t) DIV_255(dstptr->r * ainv + srcptr->r * 0xFF);
+                                dstptr->g = (uint8_t) DIV_255(dstptr->g * ainv + srcptr->g * 0xFF);
+                                dstptr->b = (uint8_t) DIV_255(dstptr->b * ainv + srcptr->b * 0xFF);
                             }
                         }
                     }
