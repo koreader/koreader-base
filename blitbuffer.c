@@ -2861,7 +2861,8 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
     const int sbb_type = GET_BB_TYPE(src);
     const int sbb_rotation = GET_BB_ROTATION(src);
     const int dbb_rotation = GET_BB_ROTATION(dst);
-    if (dbb_type != sbb_type) {
+    // BBRGB24 also takes BBRGB32: inverted page copies onto 24bpp screens
+    if (dbb_type != sbb_type && !(dbb_type == TYPE_BBRGB24 && sbb_type == TYPE_BBRGB32)) {
         fprintf(stderr, "%s: incompatible bb (dst: %s, src: %s) in file %s, line %d!\n",
                 __FUNCTION__, get_bbtype_name(dbb_type), get_bbtype_name(sbb_type), __FILE__, __LINE__);
         exit(1);
@@ -2902,27 +2903,57 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
             }
             break;
         case TYPE_BBRGB24:
-            if (sbb_rotation == 0 && dbb_rotation == 0) {
-                // Scanline per scanline
-                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                    const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 3U;
-                    uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                    for (unsigned int i = 0; i < w * 3U; i++) {
-                        dstp[i] = srcp[i] ^ 0xFF;
+            switch (sbb_type) {
+                case TYPE_BBRGB24:
+                    if (sbb_rotation == 0 && dbb_rotation == 0) {
+                        // Scanline per scanline
+                        for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                            const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 3U;
+                            uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
+                            for (unsigned int i = 0; i < w * 3U; i++) {
+                                dstp[i] = srcp[i] ^ 0xFF;
+                            }
+                        }
+                    } else {
+                        for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                            for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                                ColorRGB24 * restrict dstptr;
+                                BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                                const ColorRGB24 * restrict srcptr;
+                                BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
+                                dstptr->r = srcptr->r ^ 0xFF;
+                                dstptr->g = srcptr->g ^ 0xFF;
+                                dstptr->b = srcptr->b ^ 0xFF;
+                            }
+                        }
                     }
-                }
-            } else {
-                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                    for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
-                        ColorRGB24 * restrict dstptr;
-                        BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                        const ColorRGB24 * restrict srcptr;
-                        BB_GET_PIXEL(src, sbb_rotation, ColorRGB24, o_x, o_y, &srcptr);
-                        dstptr->r = srcptr->r ^ 0xFF;
-                        dstptr->g = srcptr->g ^ 0xFF;
-                        dstptr->b = srcptr->b ^ 0xFF;
+                    break;
+                case TYPE_BBRGB32:
+                    if (sbb_rotation == 0 && dbb_rotation == 0) {
+                        // Scanline per scanline
+                        for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                            const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 4U;
+                            uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
+                            for (unsigned int i = 0; i < w; i++) {
+                                dstp[i * 3U] = srcp[i * 4U] ^ 0xFF;
+                                dstp[i * 3U + 1U] = srcp[i * 4U + 1U] ^ 0xFF;
+                                dstp[i * 3U + 2U] = srcp[i * 4U + 2U] ^ 0xFF;
+                            }
+                        }
+                    } else {
+                        for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                            for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                                ColorRGB24 * restrict dstptr;
+                                BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                                const ColorRGB32 * restrict srcptr;
+                                BB_GET_PIXEL(src, sbb_rotation, ColorRGB32, o_x, o_y, &srcptr);
+                                dstptr->r = srcptr->r ^ 0xFF;
+                                dstptr->g = srcptr->g ^ 0xFF;
+                                dstptr->b = srcptr->b ^ 0xFF;
+                            }
+                        }
                     }
-                }
+                    break;
             }
             break;
         case TYPE_BBRGB32:
