@@ -1577,15 +1577,28 @@ void BB_blit_to_BB24(const BlitBuffer * restrict src, BlitBuffer * restrict dst,
     const int dbb_rotation = GET_BB_ROTATION(dst);
     switch (sbb_type) {
         case TYPE_BB8:
-            for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
-                for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
-                    ColorRGB24 * restrict dstptr;
-                    BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
-                    const Color8 * restrict srcptr;
-                    BB_GET_PIXEL(src, sbb_rotation, Color8, o_x, o_y, &srcptr);
-                    dstptr->r = srcptr->a;
-                    dstptr->g = srcptr->a;
-                    dstptr->b = srcptr->a;
+            if (sbb_rotation == 0 && dbb_rotation == 0) {
+                // Scanline per scanline
+                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                    const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x;
+                    uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
+                    for (unsigned int i = 0; i < w; i++) {
+                        dstp[i * 3U] = srcp[i];
+                        dstp[i * 3U + 1U] = srcp[i];
+                        dstp[i * 3U + 2U] = srcp[i];
+                    }
+                }
+            } else {
+                for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                    for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                        ColorRGB24 * restrict dstptr;
+                        BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                        const Color8 * restrict srcptr;
+                        BB_GET_PIXEL(src, sbb_rotation, Color8, o_x, o_y, &srcptr);
+                        dstptr->r = srcptr->a;
+                        dstptr->g = srcptr->a;
+                        dstptr->b = srcptr->a;
+                    }
                 }
             }
             break;
