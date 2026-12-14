@@ -2861,8 +2861,8 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
     const int sbb_type = GET_BB_TYPE(src);
     const int sbb_rotation = GET_BB_ROTATION(src);
     const int dbb_rotation = GET_BB_ROTATION(dst);
-    // BBRGB24 also takes BBRGB32: inverted page copies onto 24bpp screens
-    if (dbb_type != sbb_type && !(dbb_type == TYPE_BBRGB24 && sbb_type == TYPE_BBRGB32)) {
+    // BBRGB24 also takes BBRGB32 and BB8: inverted page copies onto 24bpp screens
+    if (dbb_type != sbb_type && !(dbb_type == TYPE_BBRGB24 && (sbb_type == TYPE_BBRGB32 || sbb_type == TYPE_BB8))) {
         fprintf(stderr, "%s: incompatible bb (dst: %s, src: %s) in file %s, line %d!\n",
                 __FUNCTION__, get_bbtype_name(dbb_type), get_bbtype_name(sbb_type), __FILE__, __LINE__);
         exit(1);
@@ -2904,6 +2904,34 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
             break;
         case TYPE_BBRGB24:
             switch (sbb_type) {
+                case TYPE_BB8:
+                    if (sbb_rotation == 0 && dbb_rotation == 0) {
+                        // Scanline per scanline
+                        for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                            const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x;
+                            uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
+                            for (unsigned int i = 0; i < w; i++) {
+                                const uint8_t v = srcp[i] ^ 0xFF;
+                                dstp[i * 3U] = v;
+                                dstp[i * 3U + 1U] = v;
+                                dstp[i * 3U + 2U] = v;
+                            }
+                        }
+                    } else {
+                        for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
+                            for (unsigned int d_x = dest_x, o_x = offs_x; d_x < dest_x + w; d_x++, o_x++) {
+                                ColorRGB24 * restrict dstptr;
+                                BB_GET_PIXEL(dst, dbb_rotation, ColorRGB24, d_x, d_y, &dstptr);
+                                const Color8 * restrict srcptr;
+                                BB_GET_PIXEL(src, sbb_rotation, Color8, o_x, o_y, &srcptr);
+                                const uint8_t v = srcptr->a ^ 0xFF;
+                                dstptr->r = v;
+                                dstptr->g = v;
+                                dstptr->b = v;
+                            }
+                        }
+                    }
+                    break;
                 case TYPE_BBRGB24:
                     if (sbb_rotation == 0 && dbb_rotation == 0) {
                         // Scanline per scanline

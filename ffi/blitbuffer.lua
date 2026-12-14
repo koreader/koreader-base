@@ -746,8 +746,8 @@ function BB_mt.__index:canUseCbbInverted(other)
         return false
     end
     local bbtype = self:getType()
-    -- BBRGB24 also takes BBRGB32, inverted while copied (BB_invert_blit_from)
-    if bbtype == TYPE_BBRGB24 and other:getType() == TYPE_BBRGB32 then
+    -- BBRGB24 also takes BBRGB32 and BB8, inverted while copied (BB_invert_blit_from)
+    if bbtype == TYPE_BBRGB24 and (other:getType() == TYPE_BBRGB32 or other:getType() == TYPE_BB8) then
         return true
     end
     return bbtype == other:getType() and (bbtype == TYPE_BB8 or bbtype == TYPE_BBRGB24 or bbtype == TYPE_BBRGB32)
