@@ -1245,17 +1245,23 @@ describe("Blitbuffer unit tests", function()
                 colorblitFrom = Blitbuffer.Color8(0x40),
                 colorblitFromRGB32 = Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0xFF),
             }
+            -- Destination and mask flags (not both: the C blitter ignores that pair)
+            local flags = { { 0, 0 }, { 1, 0 }, { 0, 1 } }
             local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
             for method, color in pairs(colors) do
                 for _, bbtype in ipairs(types) do
                     for src_rotation = 0, 3 do
                         local src = source(bbtype, src_rotation)
-                        for rotation = 0, 3 do
-                            for name, rect in pairs(rects) do
-                                sameAsLua(rotation, function(bb)
-                                    bb[method](bb, src, rect[1], rect[2], rect[3], rect[4], rect[5], rect[6], color)
-                                end, string.format("%s, source type %d, rotation %d, source rotation %d, %s",
-                                    method, bbtype, rotation, src_rotation, name))
+                        for _, flag in ipairs(flags) do
+                            src:setInverse(flag[2])
+                            for rotation = 0, 3 do
+                                for name, rect in pairs(rects) do
+                                    sameAsLua(rotation, function(bb)
+                                        bb:setInverse(flag[1])
+                                        bb[method](bb, src, rect[1], rect[2], rect[3], rect[4], rect[5], rect[6], color)
+                                    end, string.format("%s, source type %d, flags %d/%d, rotation %d, source rotation %d, %s",
+                                        method, bbtype, flag[1], flag[2], rotation, src_rotation, name))
+                                end
                             end
                         end
                         src:free()

@@ -1625,14 +1625,17 @@ end
 function BB_mt.__index:colorblitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, color)
     -- we need color with alpha later:
     local c = color:getColor8A()
-    if self:canUseCbbTogether(source) then
+    local cbb, inv = self:canUseCbbColor()
+    -- The C blitter reads a flagged mask as stored, so that keeps the old rule
+    if source:getInverse() == 1 then cbb, inv = self:canUseCbbTogether(source), false end
+    if cbb then
         width, height = width or source:getWidth(), height or source:getHeight()
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
         cblitbuffer.BB_color_blit_from(ffi.cast(P_BlitBuffer, self),
             ffi.cast(P_BlitBuffer_ROData, source),
-            dest_x, dest_y, offs_x, offs_y, width, height, c)
+            dest_x, dest_y, offs_x, offs_y, width, height, inv and c:invert() or c)
     else
         if self:getInverse() == 1 then c = c:invert() end
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelColorize, c)
@@ -1642,14 +1645,17 @@ end
 function BB_mt.__index:colorblitFromRGB32(source, dest_x, dest_y, offs_x, offs_y, width, height, color)
     -- Enforce type coercion for safety (plus, we might need a copy for inversion anyway)
     local c = color:getColorRGB32()
-    if self:canUseCbbTogether(source) then
+    local cbb, inv = self:canUseCbbColor()
+    -- The C blitter reads a flagged mask as stored, so that keeps the old rule
+    if source:getInverse() == 1 then cbb, inv = self:canUseCbbTogether(source), false end
+    if cbb then
         width, height = width or source:getWidth(), height or source:getHeight()
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
         cblitbuffer.BB_color_blit_from_RGB32(ffi.cast(P_BlitBuffer, self),
             ffi.cast(P_BlitBuffer_ROData, source),
-            dest_x, dest_y, offs_x, offs_y, width, height, c)
+            dest_x, dest_y, offs_x, offs_y, width, height, inv and c:invert() or c)
     else
         if self:getInverse() == 1 then c = c:invert() end
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelColorizeRGB32, c)
