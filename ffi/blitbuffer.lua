@@ -746,8 +746,8 @@ function BB_mt.__index:canUseCbbInverted(other)
         return false
     end
     local bbtype = self:getType()
-    -- BBRGB24 also takes BBRGB32, inverted while copied (BB_invert_blit_from)
-    if bbtype == TYPE_BBRGB24 and other:getType() == TYPE_BBRGB32 then
+    -- BBRGB24 also takes BBRGB32 and BB8, inverted while copied (BB_invert_blit_from)
+    if bbtype == TYPE_BBRGB24 and (other:getType() == TYPE_BBRGB32 or other:getType() == TYPE_BB8) then
         return true
     end
     return bbtype == other:getType() and (bbtype == TYPE_BB8 or bbtype == TYPE_BBRGB24 or bbtype == TYPE_BBRGB32)
@@ -1593,9 +1593,9 @@ function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, wi
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
-        -- BB_invert_blit_from takes the same type, and BBRGB32 into BBRGB24.
+        -- BB_invert_blit_from takes the same type, and BBRGB32 or BB8 into BBRGB24.
         -- It aborts on other mismatched types, so those copy then invert instead.
-        if same_type or (dtype == TYPE_BBRGB24 and stype == TYPE_BBRGB32) then
+        if same_type or (dtype == TYPE_BBRGB24 and (stype == TYPE_BBRGB32 or stype == TYPE_BB8)) then
             cblitbuffer.BB_invert_blit_from(ffi.cast(P_BlitBuffer, self),
                 ffi.cast(P_BlitBuffer_ROData, source),
                 dest_x, dest_y, offs_x, offs_y, width, height)

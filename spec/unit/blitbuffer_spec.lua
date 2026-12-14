@@ -1107,6 +1107,7 @@ describe("Blitbuffer unit tests", function()
 
         it("should copy and invert into BBRGB24 as the Lua blitter does", function()
             local types = {
+                Blitbuffer.TYPE_BB8,
                 Blitbuffer.TYPE_BBRGB24,
                 Blitbuffer.TYPE_BBRGB32,
             }
@@ -1128,6 +1129,7 @@ describe("Blitbuffer unit tests", function()
 
         it("should copy into BBRGB24 with exactly one flagged buffer as the Lua blitter does", function()
             local types = {
+                Blitbuffer.TYPE_BB8,
                 Blitbuffer.TYPE_BBRGB24,
                 Blitbuffer.TYPE_BBRGB32,
             }

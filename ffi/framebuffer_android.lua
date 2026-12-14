@@ -128,7 +128,7 @@ function framebuffer:_updateWindow()
             -- because of the mcode alloc issues...
 
             -- NOTE: CBB's invertblitFrom only inverts while copying when source & dest bb are of the same type
-            --       (or BBRGB32 into BBRGB24): other types are copied, then inverted, as below.
+            --       (or BBRGB32/BB8 into BBRGB24): other types are copied, then inverted, as below.
             if bb:getType() == ext_bb:getType() then
                 -- In practice, this means RGB32, because our self.bb is always RGB32 (c.f., init above)
                 bb:invertblitFrom(ext_bb)
