@@ -2628,11 +2628,12 @@ Mainly used to emulate a highlighter pen over a text buffer.
 function BB_mt.__index:multiplyRectRGB(x, y, w, h, color)
     -- Type coercion for safety
     local c = color and color:getColorRGB24() or ColorRGB24(0x80, 0x80, 0x80)
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_RGB_multiply_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, c)
+            x, y, w, h, inv and c:invert() or c)
     else
         self:paintRect(x, y, w, h, c, self.setPixelMultiply)
     end
@@ -2651,11 +2652,12 @@ Blend color values in a rectangular area
 function BB_mt.__index:blendRectRGB32(x, y, w, h, color)
     -- Type coercion for safety
     local c = color and color:getColorRGB32() or ColorRGB32(0x80, 0x80, 0x80, 0xFF)
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_RGB32_over_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, c)
+            x, y, w, h, inv and c:invert() or c)
     else
         self:paintRect(x, y, w, h, c, self.setPixelBlend)
     end
