@@ -1473,11 +1473,17 @@ function BB_mt.__index:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, h
             ffi.cast(P_BlitBuffer, self),
             dest_x, dest_y, offs_x, offs_y, width, height)
     elseif setter == self.setPixel and self:canUseCbbInverted(source) then
-        cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
-            ffi.cast(P_BlitBuffer, self),
-            dest_x, dest_y, offs_x, offs_y, width, height)
-        cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
-            dest_x, dest_y, width, height)
+        if self:getType() == TYPE_BBRGB24 then
+            cblitbuffer.BB_invert_blit_from(ffi.cast(P_BlitBuffer, self),
+                ffi.cast(P_BlitBuffer_ROData, source),
+                dest_x, dest_y, offs_x, offs_y, width, height)
+        else
+            cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
+                ffi.cast(P_BlitBuffer, self),
+                dest_x, dest_y, offs_x, offs_y, width, height)
+            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
+                dest_x, dest_y, width, height)
+        end
     else
         source[self.blitfunc](source, self, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
     end
