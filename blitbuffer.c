@@ -319,7 +319,7 @@ static inline unsigned int BB_GET_HEIGHT(BlitBuffer * restrict bb) {
     }
 }
 
-static inline void BB_GET_ROTATED_RECT(BlitBuffer * restrict bb, int rotation, unsigned int x, unsigned int y, unsigned int w, unsigned int h,
+static inline void BB_GET_ROTATED_RECT(const BlitBuffer * restrict bb, int rotation, unsigned int x, unsigned int y, unsigned int w, unsigned int h,
         unsigned int * restrict rx, unsigned int * restrict ry, unsigned int * restrict rw, unsigned int * restrict rh) {
     switch (rotation) {
         case 0:
@@ -1538,8 +1538,17 @@ void BB_blit_to_BB16(const BlitBuffer * restrict src, BlitBuffer * restrict dst,
 void BB_blit_to_BB24(const BlitBuffer * restrict src, BlitBuffer * restrict dst,
         unsigned int dest_x, unsigned int dest_y, unsigned int offs_x, unsigned int offs_y, unsigned int w, unsigned int h) {
     const int sbb_type = GET_BB_TYPE(src);
-    const int sbb_rotation = GET_BB_ROTATION(src);
-    const int dbb_rotation = GET_BB_ROTATION(dst);
+    int sbb_rotation = GET_BB_ROTATION(src);
+    int dbb_rotation = GET_BB_ROTATION(dst);
+    if (sbb_rotation != 0 && sbb_rotation == dbb_rotation) {
+        // Rotated alike, the rect is laid out the same way in both buffers' memory: copy it as unrotated
+        unsigned int rw, rh;
+        BB_GET_ROTATED_RECT(src, sbb_rotation, offs_x, offs_y, w, h, &offs_x, &offs_y, &rw, &rh);
+        BB_GET_ROTATED_RECT(dst, dbb_rotation, dest_x, dest_y, w, h, &dest_x, &dest_y, &rw, &rh);
+        w = rw;
+        h = rh;
+        sbb_rotation = dbb_rotation = 0;
+    }
     switch (sbb_type) {
         case TYPE_BB8:
             if (sbb_rotation == 0 && dbb_rotation == 0) {
