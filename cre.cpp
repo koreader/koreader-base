@@ -473,6 +473,7 @@ static int newDocView(lua_State *L) {
 	lua_setmetatable(L, -2);
 
 	doc->text_view = new LVDocView(-1, true); // bitsPerPixel=-1, noDefaultDocument=true
+	doc->dom_doc = NULL;
 	//doc->text_view->setBackgroundColor(0xFFFFFF);
 	//doc->text_view->setTextColor(0x000000);
 	//doc->text_view->doCommand(DCMD_SET_DOC_FONTS, 1);
@@ -749,6 +750,12 @@ static int hasCacheFile(lua_State *L) {
 static int isCacheFileStale(lua_State *L) {
     CreDocument *doc = (CreDocument*) luaL_checkudata(L, 1, "credocument");
     lua_pushboolean(L, doc->dom_doc->isCacheFileStale());
+    return 1;
+}
+
+static int updateCache(lua_State *L) {
+    CreDocument *doc = (CreDocument*) luaL_checkudata(L, 1, "credocument");
+    lua_pushboolean(L, doc->dom_doc ? doc->dom_doc->updateMap() : false);
     return 1;
 }
 
@@ -4535,6 +4542,7 @@ static const struct luaL_Reg credocument_meth[] = {
     {"isBuiltDomStale", isBuiltDomStale},
     {"hasCacheFile", hasCacheFile},
     {"isCacheFileStale", isCacheFileStale},
+    {"updateCache", updateCache},
     {"invalidateCacheFile", invalidateCacheFile},
     {"getCacheFilePath", getCacheFilePath},
     {"updateTocAndPageMap", updateTocAndPageMap},
