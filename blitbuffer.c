@@ -660,7 +660,7 @@ void BB_blend_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, uns
             // Scanline per scanline
             for (unsigned int j = ry; j < ry + rh; j++) {
                 uint8_t * restrict p = bb->data + bb->stride*j + (rx * 3U);
-                for (unsigned int i = 0; i < rw * 3U; i++) {
+                for (size_t i = 0; i < rw * 3U; i++) {
                     p[i] = (uint8_t) DIV_255(p[i] * ainv + color->a * alpha);
                 }
             }
@@ -729,7 +729,7 @@ void BB_blend_RGB32_over_rect(BlitBuffer * restrict bb, unsigned int x, unsigned
             // Scanline per scanline
             for (unsigned int j = ry; j < ry + rh; j++) {
                 uint8_t * restrict p = bb->data + bb->stride*j + (rx * 3U);
-                for (unsigned int i = 0; i < rw; i++) {
+                for (size_t i = 0; i < rw; i++) {
                     p[i * 3U] = (uint8_t) DIV_255(p[i * 3U] * ainv + color->r * alpha);
                     p[i * 3U + 1U] = (uint8_t) DIV_255(p[i * 3U + 1U] * ainv + color->g * alpha);
                     p[i * 3U + 2U] = (uint8_t) DIV_255(p[i * 3U + 2U] * ainv + color->b * alpha);
@@ -799,7 +799,7 @@ void BB_blend_RGB_multiply_rect(BlitBuffer * restrict bb, unsigned int x, unsign
             // Scanline per scanline
             for (unsigned int j = ry; j < ry + rh; j++) {
                 uint8_t * restrict p = bb->data + bb->stride*j + (rx * 3U);
-                for (unsigned int i = 0; i < rw; i++) {
+                for (size_t i = 0; i < rw; i++) {
                     p[i * 3U] = (uint8_t) DIV_255(p[i * 3U] * color->r);
                     p[i * 3U + 1U] = (uint8_t) DIV_255(p[i * 3U + 1U] * color->g);
                     p[i * 3U + 2U] = (uint8_t) DIV_255(p[i * 3U + 2U] * color->b);
@@ -1556,7 +1556,7 @@ void BB_blit_to_BB24(const BlitBuffer * restrict src, BlitBuffer * restrict dst,
                 for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
                     const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x;
                     uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                    for (unsigned int i = 0; i < w; i++) {
+                    for (size_t i = 0; i < w; i++) {
                         dstp[i * 3U] = srcp[i];
                         dstp[i * 3U + 1U] = srcp[i];
                         dstp[i * 3U + 2U] = srcp[i];
@@ -1639,7 +1639,7 @@ void BB_blit_to_BB24(const BlitBuffer * restrict src, BlitBuffer * restrict dst,
                 for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
                     const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 4U;
                     uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                    for (unsigned int i = 0; i < w; i++) {
+                    for (size_t i = 0; i < w; i++) {
                         dstp[i * 3U] = srcp[i * 4U];
                         dstp[i * 3U + 1U] = srcp[i * 4U + 1U];
                         dstp[i * 3U + 2U] = srcp[i * 4U + 2U];
@@ -2919,7 +2919,7 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
                         for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
                             const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x;
                             uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                            for (unsigned int i = 0; i < w; i++) {
+                            for (size_t i = 0; i < w; i++) {
                                 const uint8_t v = srcp[i] ^ 0xFF;
                                 dstp[i * 3U] = v;
                                 dstp[i * 3U + 1U] = v;
@@ -2947,7 +2947,7 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
                         for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
                             const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 3U;
                             uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                            for (unsigned int i = 0; i < w * 3U; i++) {
+                            for (size_t i = 0; i < w * 3U; i++) {
                                 dstp[i] = srcp[i] ^ 0xFF;
                             }
                         }
@@ -2971,7 +2971,7 @@ void BB_invert_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict 
                         for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
                             const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x * 4U;
                             uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                            for (unsigned int i = 0; i < w; i++) {
+                            for (size_t i = 0; i < w; i++) {
                                 dstp[i * 3U] = srcp[i * 4U] ^ 0xFF;
                                 dstp[i * 3U + 1U] = srcp[i * 4U + 1U] ^ 0xFF;
                                 dstp[i * 3U + 2U] = srcp[i * 4U + 2U] ^ 0xFF;
@@ -3083,7 +3083,7 @@ void BB_color_blit_from(BlitBuffer * restrict dst, const BlitBuffer * restrict s
                 for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
                     const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x;
                     uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                    for (unsigned int i = 0; i < w; i++) {
+                    for (size_t i = 0; i < w; i++) {
                         const uint8_t alpha = srcp[i];
                         if (alpha == 0) {
                             // NOP
@@ -3236,7 +3236,7 @@ void BB_color_blit_from_RGB32(BlitBuffer * restrict dst, const BlitBuffer * rest
                 for (unsigned int d_y = dest_y, o_y = offs_y; d_y < dest_y + h; d_y++, o_y++) {
                     const uint8_t * restrict srcp = src->data + src->stride*o_y + offs_x;
                     uint8_t * restrict dstp = dst->data + dst->stride*d_y + dest_x * 3U;
-                    for (unsigned int i = 0; i < w; i++) {
+                    for (size_t i = 0; i < w; i++) {
                         const uint8_t alpha = srcp[i];
                         if (alpha == 0) {
                             // NOP
