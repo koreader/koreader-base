@@ -152,6 +152,7 @@ function framebuffer:init()
         jit.off(_updatePartial)
         jit.off(_updateFull)
         jit.off(_updateFast)
+        jit.off(_adjustAreaColours)
     end
 
     local pb_fb = inkview.GetTaskFramebuffer(inkview.GetCurrentTask())
