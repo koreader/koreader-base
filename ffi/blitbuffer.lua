@@ -749,39 +749,6 @@ function BB_mt.__index:canUseCbbInverted(other)
     return bbtype == other:getType() and (bbtype == TYPE_BB8 or bbtype == TYPE_BBRGB24 or bbtype == TYPE_BBRGB32)
 end
 
--- Like BB_invert_rect, but also correct on padded rows and viewports, where a full-width rect isn't one contiguous block.
-function BB_mt.__index:invertRectCbb(x, y, w, h)
-    local px, py, pw, ph = self:getPhysicalRect(x, y, w, h)
-    local bpp = self:getBytesPerPixel()
-    local packed = self.pixel_stride == self.w and self.stride == self.w * bpp
-    if px == 0 and pw == self.w and not packed then
-        if pw > 1 then
-            -- Two narrower rects, so BB_invert_rect goes row by row instead of in one run.
-            local rotation = self:getRotation()
-            self:setRotation(0)
-            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self), 0, py, pw - 1, ph)
-            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self), pw - 1, py, 1, ph)
-            self:setRotation(rotation)
-        elseif self:getType() == TYPE_BBRGB32 then
-            for j = py, py + ph - 1 do
-                local p = ffi.cast(uint32pt, ffi.cast(uint8pt, self.data) + self.stride * j)
-                p[0] = bxor(p[0], 0x00FFFFFF)
-            end
-        else
-            -- Don't touch BB8A alpha.
-            local nbytes = self:getType() == TYPE_BB8A and 1 or bpp
-            for j = py, py + ph - 1 do
-                local p = ffi.cast(uint8pt, self.data) + self.stride * j
-                for i = 0, nbytes - 1 do
-                    p[i] = bxor(p[i], 0xFF)
-                end
-            end
-        end
-    else
-        cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self), x, y, w, h)
-    end
-end
-
 -- Bits per pixel
 function BB4_mt.__index:getBpp() return 4 end
 function BB8_mt.__index:getBpp() return 8 end
@@ -1509,7 +1476,8 @@ function BB_mt.__index:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, h
         cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
             ffi.cast(P_BlitBuffer, self),
             dest_x, dest_y, offs_x, offs_y, width, height)
-        self:invertRectCbb(dest_x, dest_y, width, height)
+        cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
+            dest_x, dest_y, width, height)
     else
         source[self.blitfunc](source, self, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
     end
@@ -1625,7 +1593,8 @@ function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, wi
             cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
                 ffi.cast(P_BlitBuffer, self),
                 dest_x, dest_y, offs_x, offs_y, width, height)
-            self:invertRectCbb(dest_x, dest_y, width, height)
+            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
+                dest_x, dest_y, width, height)
         end
     else
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelInverted)
