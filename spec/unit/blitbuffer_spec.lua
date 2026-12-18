@@ -723,6 +723,46 @@ describe("Blitbuffer unit tests", function()
             Blitbuffer:setUseCBB(orig_cbb)
         end)
     end)
+    describe("invertblitFrom with mismatched types", function()
+        local function rgb(bb, x, y)
+            local c = bb:getPixel(x, y):getColorRGB32()
+            return {c.r, c.g, c.b}
+        end
+
+        -- Neither buffer is flagged as inverted, like with HW nightmode: that's what selects the C blitter.
+        it("should invert only the requested area in all rotation modes", function()
+            local src = Blitbuffer.new(4, 4, Blitbuffer.TYPE_BBRGB24)
+            src:setPixel(1, 2, Blitbuffer.ColorRGB24(0x10, 0x20, 0x30))
+            for rotation = 0, 3 do
+                local dst = Blitbuffer.new(5, 5, Blitbuffer.TYPE_BBRGB32)
+                dst:setRotation(rotation)
+                dst:invertblitFrom(src, 2, 1, 1, 2, 2, 2)
+                assert.are.same({0xEF, 0xDF, 0xCF}, rgb(dst, 2, 1))
+                assert.are.same({0xFF, 0xFF, 0xFF}, rgb(dst, 3, 2))
+                assert.are.same({0x00, 0x00, 0x00}, rgb(dst, 1, 1))
+                assert.are.same({0x00, 0x00, 0x00}, rgb(dst, 4, 2))
+            end
+        end)
+
+        it("should support BB4 sources", function()
+            local src = Blitbuffer.new(2, 1, Blitbuffer.TYPE_BB4)
+            src:setPixel(0, 0, Blitbuffer.COLOR_WHITE)
+            local dst = Blitbuffer.new(2, 1, Blitbuffer.TYPE_BBRGB32)
+            dst:invertblitFrom(src)
+            assert.are.same({0x00, 0x00, 0x00}, rgb(dst, 0, 0))
+            assert.are.same({0xFF, 0xFF, 0xFF}, rgb(dst, 1, 0))
+        end)
+
+        it("should keep the alpha of a 1px wide BB8A viewport", function()
+            local src = Blitbuffer.new(1, 1, Blitbuffer.TYPE_BB8)
+            local dst = Blitbuffer.new(3, 1, Blitbuffer.TYPE_BB8A)
+            dst:setPixel(1, 0, Blitbuffer.Color8A(0x00, 0x80))
+            dst:viewport(1, 0, 1, 1):invertblitFrom(src)
+            local c = dst:getPixel(1, 0)
+            assert.are.same({0xFF, 0x80}, {c.a, c.alpha})
+        end)
+    end)
+
     describe("rounded shapes", function()
         -- The pixel-at-a-time paintCircle and paintRoundedCorner these replaced, as the reference
         local function refPaintCircle(bb, center_x, center_y, r, c, w)

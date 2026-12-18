@@ -768,9 +768,11 @@ function BB_mt.__index:invertRectCbb(x, y, w, h)
                 p[0] = bxor(p[0], 0x00FFFFFF)
             end
         else
+            -- Don't touch BB8A alpha.
+            local nbytes = self:getType() == TYPE_BB8A and 1 or bpp
             for j = py, py + ph - 1 do
                 local p = ffi.cast(uint8pt, self.data) + self.stride * j
-                for i = 0, bpp - 1 do
+                for i = 0, nbytes - 1 do
                     p[i] = bxor(p[i], 0xFF)
                 end
             end
@@ -1604,14 +1606,27 @@ end
 
 -- invert blitting
 function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height)
-    if self:canUseCbbTogether(source) then
+    local dtype, stype = self:getType(), source:getType()
+    local same_type = dtype == stype
+    -- BB_invert_blit_from aborts on mismatched types, so copy then invert instead.
+    -- Leave BB4 to Lua, as BB_blit_to doesn't support it.
+    if self:canUseCbbTogether(source)
+            and (same_type or (dtype ~= TYPE_BB4 and stype ~= TYPE_BB4)) then
         width, height = width or source:getWidth(), height or source:getHeight()
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
-        cblitbuffer.BB_invert_blit_from(ffi.cast(P_BlitBuffer, self),
-            ffi.cast(P_BlitBuffer_ROData, source),
-            dest_x, dest_y, offs_x, offs_y, width, height)
+        if same_type then
+            cblitbuffer.BB_invert_blit_from(ffi.cast(P_BlitBuffer, self),
+                ffi.cast(P_BlitBuffer_ROData, source),
+                dest_x, dest_y, offs_x, offs_y, width, height)
+        else
+            -- print("invertblitFrom: mismatched types", stype, "to", dtype)
+            cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
+                ffi.cast(P_BlitBuffer, self),
+                dest_x, dest_y, offs_x, offs_y, width, height)
+            self:invertRectCbb(dest_x, dest_y, width, height)
+        end
     else
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelInverted)
     end
