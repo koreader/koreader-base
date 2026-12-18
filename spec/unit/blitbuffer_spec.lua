@@ -6,12 +6,12 @@ local ffi = require("ffi")
 describe("Blitbuffer unit tests", function()
     local W, H = 37, 29
 
-    -- A buffer of the type with every byte set from a fixed pattern
-    local function patterned(bbtype, rotation, inverse)
+    -- A buffer of the type with every byte set from a fixed pattern (seed: another pattern)
+    local function patterned(bbtype, rotation, inverse, seed)
         local bb = Blitbuffer.new(W, H, bbtype)
         local p = ffi.cast("uint8_t *", bb.data)
         for i = 0, tonumber(bb.stride) * bb.h - 1 do
-            p[i] = (i * 37 + 11) % 256
+            p[i] = (i * 37 + (seed or 11)) % 256
         end
         bb:setRotation(rotation)
         bb:setInverse(inverse)
@@ -763,6 +763,53 @@ describe("Blitbuffer unit tests", function()
         end)
     end)
 
+    describe("invertRect", function()
+        local types = {
+            Blitbuffer.TYPE_BB8,
+            Blitbuffer.TYPE_BB8A,
+            Blitbuffer.TYPE_BBRGB16,
+            Blitbuffer.TYPE_BBRGB24,
+            Blitbuffer.TYPE_BBRGB32,
+        }
+
+        it("should stay within a full-width viewport as the Lua blitter does", function()
+            local orig_cbb = Blitbuffer:getUseCBB()
+            for _, bbtype in ipairs(types) do
+                local results = {}
+                for _, use_cbb in ipairs({ orig_cbb, false }) do
+                    Blitbuffer:setUseCBB(use_cbb)
+                    local bb = patterned(bbtype, 0, 0)
+                    bb:viewport(0, 2, 20, 11):invertRect(0, 0, 20, 11)
+                    table.insert(results, bytes(bb))
+                    bb:free()
+                end
+                assert.is_true(results[1] == results[2], string.format("type %d", bbtype))
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+        end)
+
+        it("should invert a flagged buffer as the Lua blitter does", function()
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            local orig_cbb = Blitbuffer:getUseCBB()
+            for _, bbtype in ipairs(types) do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        local results = {}
+                        for _, use_cbb in ipairs({ orig_cbb, false }) do
+                            Blitbuffer:setUseCBB(use_cbb)
+                            local bb = patterned(bbtype, rotation, 1)
+                            bb:invertRect(rect[1], rect[2], rect[3], rect[4])
+                            table.insert(results, bytes(bb))
+                            bb:free()
+                        end
+                        assert.is_true(results[1] == results[2],
+                            string.format("type %d, rotation %d, %s", bbtype, rotation, name))
+                    end
+                end
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+        end)
+    end)
     describe("rounded shapes", function()
         -- The pixel-at-a-time paintCircle and paintRoundedCorner these replaced, as the reference
         local function refPaintCircle(bb, center_x, center_y, r, c, w)
@@ -956,10 +1003,10 @@ describe("Blitbuffer unit tests", function()
     end)
 
     describe("C blitter on BBRGB24", function()
-        -- A patterned buffer whose alpha bytes are clear, opaque and semi-transparent in turn
-        -- (pmul: its colors scaled by alpha, as in a premultiplied image)
+        -- A buffer patterned unlike the destinations, whose alpha bytes are clear, opaque and
+        -- semi-transparent in turn (pmul: its colors scaled by alpha, as in a premultiplied image)
         local function source(bbtype, rotation, pmul)
-            local bb = patterned(bbtype, rotation, 0)
+            local bb = patterned(bbtype, rotation, 0, 101)
             if bbtype == Blitbuffer.TYPE_BB8A or bbtype == Blitbuffer.TYPE_BBRGB32 then
                 local bpp = bbtype == Blitbuffer.TYPE_BB8A and 2 or 4
                 local alphas = { 0x00, 0xFF, 0x7F, 0x33 }
@@ -1011,6 +1058,210 @@ describe("Blitbuffer unit tests", function()
                                 sameAsLua(rotation, function(bb) bb[method](bb, src, unpack(rect)) end,
                                     string.format("%s, source type %d, rotation %d, source rotation %d, %s",
                                         method, bbtype, rotation, src_rotation, name))
+                            end
+                        end
+                        src:free()
+                    end
+                end
+            end
+        end)
+
+        it("should copy into BBRGB24 as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BBRGB24,
+                Blitbuffer.TYPE_BBRGB32,
+            }
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for _, bbtype in ipairs(types) do
+                for src_rotation = 0, 3 do
+                    local src = source(bbtype, src_rotation)
+                    for rotation = 0, 3 do
+                        for name, rect in pairs(rects) do
+                            sameAsLua(rotation, function(bb) bb:blitFrom(src, unpack(rect)) end,
+                                string.format("source type %d, rotation %d, source rotation %d, %s",
+                                    bbtype, rotation, src_rotation, name))
+                        end
+                    end
+                    src:free()
+                end
+            end
+        end)
+
+        it("should copy between full-width BBRGB24 viewports as the Lua blitter does", function()
+            -- Same width and stride on both sides, but the rows aren't contiguous
+            local src = source(Blitbuffer.TYPE_BBRGB24, 0)
+            local orig_cbb = Blitbuffer:getUseCBB()
+            local results = {}
+            for _, use_cbb in ipairs({ orig_cbb, false }) do
+                Blitbuffer:setUseCBB(use_cbb)
+                local dst = patterned(Blitbuffer.TYPE_BBRGB24, 0, 0)
+                dst:viewport(0, 2, 20, 11):blitFrom(src:viewport(0, 1, 20, 11))
+                table.insert(results, bytes(dst))
+                dst:free()
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+            src:free()
+            assert.is_true(results[1] == results[2])
+        end)
+
+        it("should copy and invert into BBRGB24 as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BBRGB24,
+                Blitbuffer.TYPE_BBRGB32,
+            }
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for _, bbtype in ipairs(types) do
+                for src_rotation = 0, 3 do
+                    local src = source(bbtype, src_rotation)
+                    for rotation = 0, 3 do
+                        for name, rect in pairs(rects) do
+                            sameAsLua(rotation, function(bb) bb:invertblitFrom(src, unpack(rect)) end,
+                                string.format("source type %d, rotation %d, source rotation %d, %s",
+                                    bbtype, rotation, src_rotation, name))
+                        end
+                    end
+                    src:free()
+                end
+            end
+        end)
+
+        it("should copy into BBRGB24 with exactly one flagged buffer as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BBRGB24,
+                Blitbuffer.TYPE_BBRGB32,
+            }
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for _, bbtype in ipairs(types) do
+                for _, flagged in ipairs({ "destination", "source" }) do
+                    for src_rotation = 0, 3 do
+                        local src = source(bbtype, src_rotation)
+                        src:setInverse(flagged == "source" and 1 or 0)
+                        for rotation = 0, 3 do
+                            for name, rect in pairs(rects) do
+                                sameAsLua(rotation, function(bb)
+                                    bb:setInverse(flagged == "destination" and 1 or 0)
+                                    bb:blitFrom(src, unpack(rect))
+                                end, string.format("source type %d, flagged %s, rotation %d, source rotation %d, %s",
+                                    bbtype, flagged, rotation, src_rotation, name))
+                            end
+                        end
+                        src:free()
+                    end
+                end
+            end
+        end)
+
+        it("should paint on a flagged BBRGB24 as the Lua blitter does", function()
+            local draws = {
+                paintRect = function(bb, rect) bb:paintRect(rect[1], rect[2], rect[3], rect[4], Blitbuffer.Color8(0x40)) end,
+                paintRectRGB32 = function(bb, rect)
+                    bb:paintRectRGB32(rect[1], rect[2], rect[3], rect[4], Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0xFF))
+                end,
+            }
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            for method, draw in pairs(draws) do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb)
+                            bb:setInverse(1)
+                            draw(bb, rect)
+                        end, string.format("%s, rotation %d, %s", method, rotation, name))
+                    end
+                end
+            end
+        end)
+
+        it("should blend gray over BBRGB24 as the Lua blitter does", function()
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            for _, method in ipairs({ "lightenRect", "darkenRect" }) do
+                for inverse = 0, 1 do
+                    for rotation = 0, 3 do
+                        for name, rect in pairs(rects) do
+                            sameAsLua(rotation, function(bb)
+                                bb:setInverse(inverse)
+                                bb[method](bb, unpack(rect))
+                            end, string.format("%s, inverse %d, rotation %d, %s", method, inverse, rotation, name))
+                        end
+                    end
+                end
+            end
+        end)
+
+        it("should blend RGB32 over BBRGB24 as the Lua blitter does", function()
+            local color = Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0x7F)
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            for inverse = 0, 1 do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb)
+                            bb:setInverse(inverse)
+                            bb:blendRectRGB32(rect[1], rect[2], rect[3], rect[4], color)
+                        end, string.format("inverse %d, rotation %d, %s", inverse, rotation, name))
+                    end
+                end
+            end
+        end)
+
+        it("should blend RGB32 over a flagged BB8 as the Lua blitter does", function()
+            -- Lua grays the color then inverts it, so C given the inverted color would round differently
+            local color = Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0x7F)
+            local orig_cbb = Blitbuffer:getUseCBB()
+            local results = {}
+            for _, use_cbb in ipairs({ orig_cbb, false }) do
+                Blitbuffer:setUseCBB(use_cbb)
+                local bb = patterned(Blitbuffer.TYPE_BB8, 0, 1)
+                bb:blendRectRGB32(3, 2, 20, 11, color)
+                table.insert(results, bytes(bb))
+                bb:free()
+            end
+            Blitbuffer:setUseCBB(orig_cbb)
+            assert.is_true(results[1] == results[2])
+        end)
+
+        it("should multiply BBRGB24 as the Lua blitter does", function()
+            local color = Blitbuffer.ColorRGB24(0xE0, 0x40, 0x20)
+            local rects = { whole = { 0, 0, W, H }, part = { 3, 2, 20, 11 } }
+            for inverse = 0, 1 do
+                for rotation = 0, 3 do
+                    for name, rect in pairs(rects) do
+                        sameAsLua(rotation, function(bb)
+                            bb:setInverse(inverse)
+                            bb:multiplyRectRGB(rect[1], rect[2], rect[3], rect[4], color)
+                        end, string.format("inverse %d, rotation %d, %s", inverse, rotation, name))
+                    end
+                end
+            end
+        end)
+
+        it("should colorize into BBRGB24 as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BB8A,
+            }
+            local colors = {
+                colorblitFrom = Blitbuffer.Color8(0x40),
+                colorblitFromRGB32 = Blitbuffer.ColorRGB32(0xE0, 0x40, 0x20, 0xFF),
+            }
+            -- Destination and mask flags (not both: the C blitter ignores that pair)
+            local flags = { { 0, 0 }, { 1, 0 }, { 0, 1 } }
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for method, color in pairs(colors) do
+                for _, bbtype in ipairs(types) do
+                    for src_rotation = 0, 3 do
+                        local src = source(bbtype, src_rotation)
+                        for _, flag in ipairs(flags) do
+                            src:setInverse(flag[2])
+                            for rotation = 0, 3 do
+                                for name, rect in pairs(rects) do
+                                    sameAsLua(rotation, function(bb)
+                                        bb:setInverse(flag[1])
+                                        bb[method](bb, src, rect[1], rect[2], rect[3], rect[4], rect[5], rect[6], color)
+                                    end, string.format("%s, source type %d, flags %d/%d, rotation %d, source rotation %d, %s",
+                                        method, bbtype, flag[1], flag[2], rotation, src_rotation, name))
+                                end
                             end
                         end
                         src:free()
