@@ -763,6 +763,32 @@ describe("Blitbuffer unit tests", function()
         end)
     end)
 
+    describe("invertblitFrom with exactly one inverted buffer", function()
+        it("should copy as the Lua blitter does", function()
+            local orig_cbb = Blitbuffer:getUseCBB()
+            for _, bbtype in ipairs({ Blitbuffer.TYPE_BB8, Blitbuffer.TYPE_BBRGB32 }) do
+                for _, flagged in ipairs({ "destination", "source" }) do
+                    for rotation = 0, 3 do
+                        local src = patterned(bbtype, 0, flagged == "source" and 1 or 0, 101)
+                        local results = {}
+                        for _, use_cbb in ipairs({ orig_cbb, false }) do
+                            Blitbuffer:setUseCBB(use_cbb)
+                            local dst = patterned(bbtype, rotation, flagged == "destination" and 1 or 0)
+                            dst:invertblitFrom(src, 3, 2, 1, 2, 20, 11)
+                            table.insert(results, bytes(dst))
+                            dst:free()
+                        end
+                        -- Restored before asserting, so a failure doesn't leave the C blitter off for later tests
+                        Blitbuffer:setUseCBB(orig_cbb)
+                        src:free()
+                        assert.is_true(results[1] == results[2],
+                            string.format("type %d, flagged %s, rotation %d", bbtype, flagged, rotation))
+                    end
+                end
+            end
+        end)
+    end)
+
     describe("invertRect", function()
         local types = {
             Blitbuffer.TYPE_BB8,
@@ -1144,6 +1170,33 @@ describe("Blitbuffer unit tests", function()
                                 sameAsLua(rotation, function(bb)
                                     bb:setInverse(flagged == "destination" and 1 or 0)
                                     bb:blitFrom(src, unpack(rect))
+                                end, string.format("source type %d, flagged %s, rotation %d, source rotation %d, %s",
+                                    bbtype, flagged, rotation, src_rotation, name))
+                            end
+                        end
+                        src:free()
+                    end
+                end
+            end
+        end)
+
+        it("should copy and invert into BBRGB24 with exactly one flagged buffer as the Lua blitter does", function()
+            local types = {
+                Blitbuffer.TYPE_BB8,
+                Blitbuffer.TYPE_BBRGB24,
+                Blitbuffer.TYPE_BBRGB32,
+            }
+            local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
+            for _, bbtype in ipairs(types) do
+                for _, flagged in ipairs({ "destination", "source" }) do
+                    for src_rotation = 0, 3 do
+                        local src = source(bbtype, src_rotation)
+                        src:setInverse(flagged == "source" and 1 or 0)
+                        for rotation = 0, 3 do
+                            for name, rect in pairs(rects) do
+                                sameAsLua(rotation, function(bb)
+                                    bb:setInverse(flagged == "destination" and 1 or 0)
+                                    bb:invertblitFrom(src, unpack(rect))
                                 end, string.format("source type %d, flagged %s, rotation %d, source rotation %d, %s",
                                     bbtype, flagged, rotation, src_rotation, name))
                             end
