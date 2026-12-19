@@ -1617,6 +1617,16 @@ function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, wi
             cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
                 dest_x, dest_y, width, height)
         end
+    elseif self:canUseCbbInverted(source) then
+        -- Exactly one buffer is flagged (SW nightmode, e.g., Invert Document): the flag and this blit
+        -- each invert, so the stored pixels are copied as they are.
+        width, height = width or source:getWidth(), height or source:getHeight()
+        width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
+        height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
+        if width <= 0 or height <= 0 then return end
+        cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
+            ffi.cast(P_BlitBuffer, self),
+            dest_x, dest_y, offs_x, offs_y, width, height)
     else
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelInverted)
     end
