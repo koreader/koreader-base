@@ -1,0 +1,31 @@
+diff --git a/3rdparty/plutovg/plutovg-ft-raster.c b/3rdparty/plutovg/plutovg-ft-raster.c
+--- a/3rdparty/plutovg/plutovg-ft-raster.c
++++ b/3rdparty/plutovg/plutovg-ft-raster.c
+@@ -361,8 +361,8 @@ PVG_FT_END_STMNT
+       ras.ey    = ey;
+     }
+ 
+-    ras.invalid = ( (unsigned int)ey >= (unsigned int)ras.count_ey ||
+-                                  ex >= ras.count_ex           );
++    ras.invalid = ( ey < 0 || ey >= ras.count_ey ||
++                    ex >= ras.count_ex                 );
+   }
+ 
+ 
+@@ -915,6 +915,7 @@ PVG_FT_END_STMNT
+   {
+     PVG_FT_Vector   bez_stack[16 * 3 + 1];  /* enough to accommodate bisections */
+     PVG_FT_Vector*  arc = bez_stack;
++    PVG_FT_Vector*  limit = bez_stack + 45;
+     TPos        dx, dy, dx_, dy_;
+     TPos        dx1, dy1, dx2, dy2;
+     TPos        L, s, s_limit;
+@@ -997,6 +998,8 @@ PVG_FT_END_STMNT
+       continue;
+ 
+     Split:
++      if( arc == limit )
++        return;
+       gray_split_cubic( arc );
+       arc += 3;
+     }
