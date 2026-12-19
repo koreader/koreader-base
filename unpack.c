@@ -270,6 +270,10 @@ static int _archive_extract(struct archive *archive, const char *path, int progr
     int                   err;
 
     o = archive_write_disk_new();
+    // Don't let an entry land outside of the current directory.
+    archive_write_disk_set_options(o, ARCHIVE_EXTRACT_SECURE_NODOTDOT |
+                                      ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS |
+                                      ARCHIVE_EXTRACT_SECURE_SYMLINKS);
 
     if (progress) {
         progress_ctx.archive = archive;
