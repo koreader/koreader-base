@@ -726,6 +726,7 @@ end
 if os.getenv("IS_ANDROID") then
     BB_mt.__index.canUseCbbTogether = BB.getUseCBB
     BB_mt.__index.canUseCbb = BB.getUseCBB
+    -- Returns only whether to use C: inv is then nil, so the color isn't inverted, as the flag is ignored.
     BB_mt.__index.canUseCbbColor = BB.getUseCBB
 else
     -- Determine if a pair of buffers can use CBB in relation to each other, or whether CBB is used at all.
@@ -1638,7 +1639,9 @@ function BB_mt.__index:colorblitFrom(source, dest_x, dest_y, offs_x, offs_y, wid
     local c = color:getColor8A()
     local cbb, inv = self:canUseCbbColor()
     -- The C blitter reads a flagged mask as stored, so that keeps the old rule
-    if source:getInverse() == 1 then cbb, inv = self:canUseCbbTogether(source), false end
+    if source:getInverse() == 1 then
+        cbb, inv = self:canUseCbbTogether(source), false
+    end
     if cbb then
         width, height = width or source:getWidth(), height or source:getHeight()
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
@@ -1658,7 +1661,9 @@ function BB_mt.__index:colorblitFromRGB32(source, dest_x, dest_y, offs_x, offs_y
     local c = color:getColorRGB32()
     local cbb, inv = self:canUseCbbColor()
     -- The C blitter reads a flagged mask as stored, so that keeps the old rule
-    if source:getInverse() == 1 then cbb, inv = self:canUseCbbTogether(source), false end
+    if source:getInverse() == 1 then
+        cbb, inv = self:canUseCbbTogether(source), false
+    end
     if cbb then
         width, height = width or source:getWidth(), height or source:getHeight()
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
