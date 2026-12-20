@@ -2,6 +2,7 @@ list(APPEND PATCH_FILES
     cmake_tweaks.patch
     extended.patch
     pkgconfig.patch
+    plutovg_avoid_crash.patch
 )
 
 list(APPEND CMAKE_ARGS
