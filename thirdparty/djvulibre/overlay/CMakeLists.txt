@@ -193,7 +193,6 @@ add_library(djvulibre
     libdjvu/IFFByteStream.cpp
     libdjvu/IW44EncodeCodec.cpp
     libdjvu/IW44Image.cpp
-    libdjvu/JB2EncodeCodec.cpp
     libdjvu/JB2Image.cpp
     libdjvu/JPEGDecoder.cpp
     libdjvu/miniexp.cpp
