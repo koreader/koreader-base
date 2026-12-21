@@ -24,9 +24,15 @@
 
 static struct popen_noshell_pass_to_pclose pclose_arg;
 static pid_t ue_child_pid = 0;
+static struct popen_noshell_pass_to_pclose hal_pclose_arg;
+static pid_t hal_child_pid = 0;
+// Set by our SIGTERM handlers, in case the signal arrives before there's a lipc-wait-event pid to kill.
+// NOTE: Forked children inherit both the flag and slider_handler, until they set up their own handler.
+static volatile sig_atomic_t quit_requested = 0;
 
 static void slider_handler(int sig)
 {
+    quit_requested = 1;
     /* Kill lipc-wait-event properly on exit */
     if(pclose_arg.pid != 0) {
         /* Be a little more gracious, lipc seems to handle SIGINT properly */
@@ -35,6 +41,20 @@ static void slider_handler(int sig)
     /* Also kill the uevent listener child */
     if (ue_child_pid != 0) {
         kill(ue_child_pid, SIGTERM);
+    }
+    /* And the hal listener child */
+    if (hal_child_pid != 0) {
+        kill(hal_child_pid, SIGTERM);
+    }
+}
+
+static void hal_handler(int sig)
+{
+    (void) sig;
+    quit_requested = 1;
+    /* Kill lipc-wait-event properly on exit */
+    if (hal_pclose_arg.pid != 0) {
+        kill(hal_pclose_arg.pid, SIGINT);
     }
 }
 
@@ -115,6 +135,59 @@ static void ueventInputListener(int pipefd_w)
     }
 }
 
+// Watch the hal's usbConfigured/usbUnconfigured events, which are only sent once a USB host
+// has actually configured (or dropped) the device, i.e., never for dumb chargers.
+// NOTE: powerd relays those, but only after querying volumd, which our launcher keeps SIGSTOPped:
+//       it then times out and drops the event, so we have to listen to the hal directly.
+// NOTE: The hal also sends usbPlugIn/usbPlugOut, but those only track the cable, so chargers trigger them, too.
+// Runs in a forked child, writes to the same pipe as the powerd lipc-wait-event loop.
+static void halUsbListener(int pipefd_w)
+{
+    // Die when our parent (the powerd lipc process) exits.
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+    signal(SIGTERM, hal_handler);
+
+    char *argv[] = {
+        "lipc-wait-event", "-m", "-s", "0", "com.lab126.hal", "usbConfigured,usbUnconfigured", (char *)NULL
+    };
+    FILE *fp = popen_noshell("lipc-wait-event", (const char * const *)argv, "r", &hal_pclose_arg, 0);
+    if (!fp) {
+        fprintf(stderr, "[ko-input]: Failed to listen to hal events, USB host detection disabled\n");
+        return;
+    }
+    // If we were asked to quit before the pid was known, our handler couldn't kill it.
+    if (quit_requested) {
+        kill(hal_pclose_arg.pid, SIGINT);
+    }
+
+    struct input_event ev = { 0 };
+    ev.type               = EV_KEY;
+    ev.value              = 1;
+
+    char std_out[256];
+    while (fgets(std_out, sizeof(std_out), fp)) {
+        if (strncmp(std_out, "usbConfigured", sizeof("usbConfigured") - 1U) == 0) {
+            ev.code = CODE_FAKE_USB_PLUGGED_IN_TO_HOST;
+            sendEvent(pipefd_w, &ev);
+        } else if (strncmp(std_out, "usbUnconfigured", sizeof("usbUnconfigured") - 1U) == 0) {
+            ev.code = CODE_FAKE_USB_PLUGGED_OUT_OF_HOST;
+            sendEvent(pipefd_w, &ev);
+        }
+    }
+
+    int status = pclose_noshell(&hal_pclose_arg);
+    // This is only expected to stop when we're asked to quit.
+    if (!quit_requested) {
+        if (status == -1) {
+            fprintf(stderr, "[ko-input]: hal listener stopped unexpectedly (pclose_noshell: %s), USB host detection disabled\n", strerror(errno));
+        } else if (WIFSIGNALED(status)) {
+            fprintf(stderr, "[ko-input]: hal listener was killed by signal %d, USB host detection disabled\n", WTERMSIG(status));
+        } else {
+            fprintf(stderr, "[ko-input]: hal listener exited unexpectedly with status %d, USB host detection disabled\n", WEXITSTATUS(status));
+        }
+    }
+}
+
 static void generateFakeEvent(int pipefd[2]) {
     /* We send a SIGTERM to this child on exit, trap it to kill lipc properly. */
     signal(SIGTERM, slider_handler);
@@ -140,17 +213,29 @@ static void generateFakeEvent(int pipefd[2]) {
         ue_child_pid = 0;
     }
 
+    /* Fork another child to listen for USB host (un)configuration events from the hal. */
+    hal_child_pid = fork();
+    if (hal_child_pid == 0) {
+        ue_child_pid = 0;
+        halUsbListener(pipefd[1]);
+        _exit(EXIT_SUCCESS);
+    } else if (hal_child_pid < 0) {
+        fprintf(stderr, "[ko-input]: Failed to fork hal listener: %s\n", strerror(errno));
+        hal_child_pid = 0;
+    }
+
     /* listen power slider events (listen for ever for multiple events) */
     char *argv[] = {
         "lipc-wait-event", "-m", "-s", "0", "com.lab126.powerd",
         "goingToScreenSaver,outOfScreenSaver,exitingScreenSaver,charging,notCharging,wakeupFromSuspend,readyToSuspend", (char *)NULL
     };
-    /* @TODO  07.06 2012 (houqp)
-     * plugin and out event can only be watched by:
-     * lipc-wait-event com.lab126.hal usbPlugOut,usbPlugIn */
     FILE *fp = popen_noshell("lipc-wait-event", (const char * const *)argv, "r", &pclose_arg, 0);
     if (!fp) {
         err(EXIT_FAILURE, "popen_noshell()");
+    }
+    /* If we were asked to quit before the pid was known, our handler couldn't kill it. */
+    if (quit_requested) {
+        kill(pclose_arg.pid, SIGINT);
     }
 
     /* Flush to get rid of buffering issues? */
@@ -172,12 +257,6 @@ static void generateFakeEvent(int pipefd[2]) {
             ev.value = 1;
         } else if(std_out[0] == 'e') {
             ev.code = CODE_FAKE_EXIT_SAVER;
-            sendEvent(pipefd[1], &ev);
-        } else if((std_out[0] == 'u') && (std_out[7] == 'I')) {
-            ev.code = CODE_FAKE_USB_PLUGGED_IN_TO_HOST;
-            sendEvent(pipefd[1], &ev);
-        } else if((std_out[0] == 'u') && (std_out[7] == 'O')) {
-            ev.code = CODE_FAKE_USB_PLUGGED_OUT_OF_HOST;
             sendEvent(pipefd[1], &ev);
         } else if(std_out[0] == 'c') {
             ev.code = CODE_FAKE_CHARGING;
@@ -206,6 +285,11 @@ static void generateFakeEvent(int pipefd[2]) {
     if (ue_child_pid > 0) {
         kill(ue_child_pid, SIGTERM);
         waitpid(ue_child_pid, NULL, 0);
+    }
+    /* And the hal listener child. */
+    if (hal_child_pid > 0) {
+        kill(hal_child_pid, SIGTERM);
+        waitpid(hal_child_pid, NULL, 0);
     }
 
     int status = pclose_noshell(&pclose_arg);
