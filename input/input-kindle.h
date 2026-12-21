@@ -26,9 +26,13 @@ static struct popen_noshell_pass_to_pclose pclose_arg;
 static pid_t ue_child_pid = 0;
 static struct popen_noshell_pass_to_pclose hal_pclose_arg;
 static pid_t hal_child_pid = 0;
+// Set by our SIGTERM handlers, in case the signal arrives before there's a lipc-wait-event pid to kill.
+// NOTE: Forked children inherit both the flag and slider_handler, until they set up their own handler.
+static volatile sig_atomic_t quit_requested = 0;
 
 static void slider_handler(int sig)
 {
+    quit_requested = 1;
     /* Kill lipc-wait-event properly on exit */
     if(pclose_arg.pid != 0) {
         /* Be a little more gracious, lipc seems to handle SIGINT properly */
@@ -47,6 +51,7 @@ static void slider_handler(int sig)
 static void hal_handler(int sig)
 {
     (void) sig;
+    quit_requested = 1;
     /* Kill lipc-wait-event properly on exit */
     if (hal_pclose_arg.pid != 0) {
         kill(hal_pclose_arg.pid, SIGINT);
@@ -134,6 +139,7 @@ static void ueventInputListener(int pipefd_w)
 // has actually configured (or dropped) the device, i.e., never for dumb chargers.
 // NOTE: powerd relays those, but only after querying volumd, which our launcher keeps SIGSTOPped:
 //       it then times out and drops the event, so we have to listen to the hal directly.
+// NOTE: The hal also sends usbPlugIn/usbPlugOut, but those only track the cable, so chargers trigger them, too.
 // Runs in a forked child, writes to the same pipe as the powerd lipc-wait-event loop.
 static void halUsbListener(int pipefd_w)
 {
@@ -148,6 +154,10 @@ static void halUsbListener(int pipefd_w)
     if (!fp) {
         fprintf(stderr, "[ko-input]: Failed to listen to hal events, USB host detection disabled\n");
         return;
+    }
+    // If we were asked to quit before the pid was known, our handler couldn't kill it.
+    if (quit_requested) {
+        kill(hal_pclose_arg.pid, SIGINT);
     }
 
     struct input_event ev = { 0 };
@@ -165,7 +175,17 @@ static void halUsbListener(int pipefd_w)
         }
     }
 
-    pclose_noshell(&hal_pclose_arg);
+    int status = pclose_noshell(&hal_pclose_arg);
+    // This is only expected to stop when we're asked to quit.
+    if (!quit_requested) {
+        if (status == -1) {
+            fprintf(stderr, "[ko-input]: hal listener stopped unexpectedly (pclose_noshell: %s), USB host detection disabled\n", strerror(errno));
+        } else if (WIFSIGNALED(status)) {
+            fprintf(stderr, "[ko-input]: hal listener was killed by signal %d, USB host detection disabled\n", WTERMSIG(status));
+        } else {
+            fprintf(stderr, "[ko-input]: hal listener exited unexpectedly with status %d, USB host detection disabled\n", WEXITSTATUS(status));
+        }
+    }
 }
 
 static void generateFakeEvent(int pipefd[2]) {
@@ -212,6 +232,10 @@ static void generateFakeEvent(int pipefd[2]) {
     FILE *fp = popen_noshell("lipc-wait-event", (const char * const *)argv, "r", &pclose_arg, 0);
     if (!fp) {
         err(EXIT_FAILURE, "popen_noshell()");
+    }
+    /* If we were asked to quit before the pid was known, our handler couldn't kill it. */
+    if (quit_requested) {
+        kill(pclose_arg.pid, SIGINT);
     }
 
     /* Flush to get rid of buffering issues? */
