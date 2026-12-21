@@ -1,5 +1,5 @@
 diff --git a/simd/CMakeLists.txt b/simd/CMakeLists.txt
-index 48f215d..ccc596b 100644
+index 8487a2e..e13fd05 100644
 --- a/simd/CMakeLists.txt
 +++ b/simd/CMakeLists.txt
 @@ -564,8 +564,3 @@ else()
