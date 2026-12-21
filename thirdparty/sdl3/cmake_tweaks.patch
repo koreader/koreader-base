@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f7c15287b..0caf8a604 100644
+index eb286ca..ac7a420 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,4 +1,4 @@
@@ -8,7 +8,7 @@ index f7c15287b..0caf8a604 100644
  
  if(NOT DEFINED CMAKE_BUILD_TYPE)
    set(cmake_build_type_undefined 1)
-@@ -4048,9 +4048,6 @@ if(SDL_SHARED)
+@@ -4042,9 +4042,6 @@ if(SDL_SHARED)
    set_property(TARGET SDL3-shared PROPERTY INTERFACE_SDL_VERSION "SDL${SDL3_VERSION_MAJOR}")
    set_property(TARGET SDL3-shared APPEND PROPERTY EXPORT_PROPERTIES "SDL_FULL_VERSION")
    set_property(TARGET SDL3-shared PROPERTY SDL_FULL_VERSION "${PROJECT_VERSION}")
@@ -18,7 +18,7 @@ index f7c15287b..0caf8a604 100644
  endif()
  
  if(SDL_STATIC)
-@@ -4074,9 +4071,6 @@ if(SDL_STATIC)
+@@ -4068,9 +4065,6 @@ if(SDL_STATIC)
    set_property(TARGET SDL3-static PROPERTY INTERFACE_SDL_VERSION "SDL${SDL3_VERSION_MAJOR}")
    set_property(TARGET SDL3-static APPEND PROPERTY EXPORT_PROPERTIES "SDL_FULL_VERSION")
    set_property(TARGET SDL3-static PROPERTY SDL_FULL_VERSION "${PROJECT_VERSION}")
