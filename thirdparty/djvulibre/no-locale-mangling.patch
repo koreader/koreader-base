@@ -1,5 +1,5 @@
 diff --git a/libdjvu/GString.cpp b/libdjvu/GString.cpp
-index 488aedd..0785b93 100644
+index 58e1662..e9c9596 100644
 --- a/libdjvu/GString.cpp
 +++ b/libdjvu/GString.cpp
 @@ -88,14 +88,7 @@
@@ -48,7 +48,7 @@ index 535373e..a45de34 100644
          djvu_programname(programname);
        DjVuMessage::use_language();
 diff --git a/tools/common.h b/tools/common.h
-index e28fb58..98b1eec 100644
+index d675aba..25dafcb 100644
 --- a/tools/common.h
 +++ b/tools/common.h
 @@ -76,8 +76,6 @@
