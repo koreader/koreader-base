@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index aa691b5..672d93a 100644
+index 14c771f..cc9b166 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -687,6 +687,7 @@ set(JPEG_SOURCES src/jcapimin.c
+@@ -678,6 +678,7 @@ set(JPEG_SOURCES src/jcapimin.c
  if(WITH_PROFILE)
    set(JPEG_SOURCES ${JPEG_SOURCES} src/tjutil.c)
  endif()
@@ -10,7 +10,7 @@ index aa691b5..672d93a 100644
  
  if(WITH_ARITH_ENC OR WITH_ARITH_DEC)
    set(JPEG_SOURCES ${JPEG_SOURCES} src/jaricom.c)
-@@ -777,6 +778,7 @@ if(WITH_TURBOJPEG)
+@@ -788,6 +789,7 @@ if(WITH_TURBOJPEG)
      src/wrbmp.c
      src/wrapper/wrpng-8.c src/wrapper/wrpng-12.c src/wrapper/wrpng-16.c
      src/wrapper/wrppm-8.c src/wrapper/wrppm-12.c src/wrapper/wrppm-16.c)
@@ -280,10 +280,10 @@ index 719813f..f7869cf 100644
  
    /* We can now tell the memory manager to allocate virtual arrays. */
 diff --git a/src/turbojpeg.c b/src/turbojpeg.c
-index a508561..855b6b2 100644
+index eda8787..1079699 100644
 --- a/src/turbojpeg.c
 +++ b/src/turbojpeg.c
-@@ -1255,12 +1255,14 @@ bailout:
+@@ -1321,12 +1321,14 @@ bailout:
  #define BITS_IN_JSAMPLE  8
  #include "turbojpeg-mp.c"
  #undef BITS_IN_JSAMPLE

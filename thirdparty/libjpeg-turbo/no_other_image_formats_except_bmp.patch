@@ -1,16 +1,16 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 672d93a..3aa7814 100644
+index cc9b166..51ca933 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -725,6 +725,7 @@ if(WITH_JNA)
+@@ -716,6 +716,7 @@ if(WITH_JNA)
    add_subdirectory(jna)
  endif()
  
 +if(FALSE)
  if(WITH_TURBOJPEG OR WITH_TOOLS OR WITH_TESTS)
-   option(WITH_SYSTEM_SPNG
-     "Build ${CMAKE_PROJECT_NAME} against the system-supplied libspng implementation rather than the implementation in the ${CMAKE_PROJECT_NAME} source tree"
-@@ -755,6 +756,7 @@ if(WITH_TURBOJPEG OR WITH_TOOLS OR WITH_TESTS)
+   # Only the in-tree version of libspng is thoroughly tested by our project
+   # (including fuzz testing) and is subject to our quality control and version
+@@ -766,6 +767,7 @@ if(WITH_TURBOJPEG OR WITH_TOOLS OR WITH_TESTS)
      unset(ZLIB_LIBRARY)
    endif()
  endif()
@@ -18,7 +18,22 @@ index 672d93a..3aa7814 100644
  
  if(ENABLE_SHARED)
    add_subdirectory(sharedlib)
-@@ -794,8 +796,7 @@ if(WITH_TURBOJPEG)
+@@ -782,13 +784,7 @@ endif()
+ if(WITH_TURBOJPEG)
+   set(TURBOJPEG_SOURCES ${JPEG_SOURCES} ${SIMD_TARGET_OBJECTS} ${SIMD_OBJS}
+     src/turbojpeg.c src/transupp.c src/jdatadst-tj.c src/jdatasrc-tj.c
+-    src/rdbmp.c
+-    src/wrapper/rdpng-8.c src/wrapper/rdpng-12.c src/wrapper/rdpng-16.c
+-    ${ZLIB_STATIC_SOURCES} ${SPNG_STATIC_SOURCES}
+-    src/wrapper/rdppm-8.c src/wrapper/rdppm-12.c src/wrapper/rdppm-16.c
+-    src/wrbmp.c
+-    src/wrapper/wrpng-8.c src/wrapper/wrpng-12.c src/wrapper/wrpng-16.c
+-    src/wrapper/wrppm-8.c src/wrapper/wrppm-12.c src/wrapper/wrppm-16.c)
++    src/rdbmp.c src/wrbmp.c)
+   list(FILTER TURBOJPEG_SOURCES EXCLUDE REGEX [[-1[26]\.c$]])
+   if(ENABLE_SHARED)
+     set(TJMAPFILE ${CMAKE_CURRENT_SOURCE_DIR}/src/turbojpeg-mapfile)
+@@ -805,8 +801,7 @@ if(WITH_TURBOJPEG)
      if(NOT WITH_SYSTEM_SPNG AND ZLIB_LIBRARY)
        target_link_libraries(turbojpeg ${ZLIB_LIBRARY})
      endif()
@@ -28,7 +43,7 @@ index 672d93a..3aa7814 100644
      if(WIN32)
        set_target_properties(turbojpeg PROPERTIES DEFINE_SYMBOL DLLDEFINE)
      endif()
-@@ -851,8 +851,7 @@ if(WITH_TURBOJPEG)
+@@ -862,8 +857,7 @@ if(WITH_TURBOJPEG)
      if(NOT WITH_SYSTEM_SPNG AND ZLIB_LIBRARY)
        target_link_libraries(turbojpeg-static ${ZLIB_LIBRARY})
      endif()
@@ -39,7 +54,7 @@ index 672d93a..3aa7814 100644
        set_target_properties(turbojpeg-static PROPERTIES OUTPUT_NAME turbojpeg)
      endif()
 diff --git a/sharedlib/CMakeLists.txt b/sharedlib/CMakeLists.txt
-index 62e8ffc..e551052 100644
+index 6dd5bb8..dac9681 100644
 --- a/sharedlib/CMakeLists.txt
 +++ b/sharedlib/CMakeLists.txt
 @@ -30,6 +30,7 @@ if(WITH_SIMD AND (MSVC_IDE OR XCODE))
@@ -76,10 +91,10 @@ index 6205c19..4af8fb7 100644
 +
  #endif /* BMP_SUPPORTED */
 diff --git a/src/rdpng.c b/src/rdpng.c
-index 08a0e63..aabe744 100644
+index 788fdb0..905b44d 100644
 --- a/src/rdpng.c
 +++ b/src/rdpng.c
-@@ -724,5 +724,13 @@ _jinit_read_png(j_compress_ptr cinfo)
+@@ -728,5 +728,13 @@ _jinit_read_png(j_compress_ptr cinfo)
    return (cjpeg_source_ptr)source;
  }
  
@@ -111,6 +126,63 @@ index 51f08c0..fdcac90 100644
 +
  #endif /* defined(PPM_SUPPORTED) &&
            (BITS_IN_JSAMPLE != 16 || defined(C_LOSSLESS_SUPPORTED)) */
+diff --git a/src/turbojpeg-mp.c b/src/turbojpeg-mp.c
+index 409e3cd..b712908 100644
+--- a/src/turbojpeg-mp.c
++++ b/src/turbojpeg-mp.c
+@@ -348,6 +348,7 @@ _JSAMPLE *GET_NAME(_tj3LoadImageFromFileHandle, BITS_IN_JSAMPLE)
+     if ((src = jinit_read_bmp(cinfo, FALSE)) == NULL)
+       THROW("Could not initialize bitmap loader");
+     invert = !this->bottomUp;
++#ifdef PNG_SUPPORTED
+   } else if (tempc == 0x89) {
+ #if BITS_IN_JSAMPLE == 8
+     if (this->precision >= 2 && this->precision <= BITS_IN_JSAMPLE)
+@@ -359,6 +360,8 @@ _JSAMPLE *GET_NAME(_tj3LoadImageFromFileHandle, BITS_IN_JSAMPLE)
+     if ((src = _jinit_read_png(cinfo)) == NULL)
+       THROW("Could not initialize PNG loader");
+     invert = this->bottomUp;
++#endif
++#ifdef PPM_SUPPORTED
+   } else if (tempc == 'P') {
+ #if BITS_IN_JSAMPLE == 8
+     if (this->precision >= 2 && this->precision <= BITS_IN_JSAMPLE)
+@@ -370,6 +373,7 @@ _JSAMPLE *GET_NAME(_tj3LoadImageFromFileHandle, BITS_IN_JSAMPLE)
+     if ((src = _jinit_read_ppm(cinfo)) == NULL)
+       THROW("Could not initialize PPM loader");
+     invert = this->bottomUp;
++#endif
+   } else
+     THROW("Unsupported file type");
+ 
+@@ -551,6 +555,7 @@ DLLEXPORT int GET_NAME(tj3SaveImage, BITS_IN_JSAMPLE)
+     dinfo->X_density = (UINT16)this->xDensity;
+     dinfo->Y_density = (UINT16)this->yDensity;
+     dinfo->density_unit = (UINT8)this->densityUnits;
++#ifdef PNG_SUPPORTED
+   } else if (ptr && !strcasecmp(ptr, ".png")) {
+ #if BITS_IN_JSAMPLE == 8
+     if (this->precision >= 2 && this->precision <= BITS_IN_JSAMPLE)
+@@ -573,7 +578,9 @@ DLLEXPORT int GET_NAME(tj3SaveImage, BITS_IN_JSAMPLE)
+       (*dst->write_icc_profile) (dinfo, dst, iccBuf,
+                                  (unsigned int)this->decompICCSize);
+     }
++#endif
+   } else {
++#ifdef PPM_SUPPORTED
+ #if BITS_IN_JSAMPLE == 8
+     if (this->precision >= 2 && this->precision <= BITS_IN_JSAMPLE)
+ #else
+@@ -584,6 +591,9 @@ DLLEXPORT int GET_NAME(tj3SaveImage, BITS_IN_JSAMPLE)
+     if ((dst = _jinit_write_ppm(dinfo)) == NULL)
+       THROW("Could not initialize PPM writer");
+     invert = this->bottomUp;
++#else
++    THROW("Unsupported file type");
++#endif
+   }
+ 
+   dinfo->mem->max_memory_to_use = (long)this->maxMemory * 1048576L;
 diff --git a/src/wrbmp.c b/src/wrbmp.c
 index ae6020a..ed16fcf 100644
 --- a/src/wrbmp.c
@@ -130,7 +202,7 @@ index ae6020a..ed16fcf 100644
 +
  #endif /* BMP_SUPPORTED */
 diff --git a/src/wrpng.c b/src/wrpng.c
-index 93dc80b..6e3c69a 100644
+index ae13afa..28bb850 100644
 --- a/src/wrpng.c
 +++ b/src/wrpng.c
 @@ -542,5 +542,13 @@ _jinit_write_png(j_decompress_ptr cinfo)
@@ -148,10 +220,10 @@ index 93dc80b..6e3c69a 100644
  #endif /* defined(PNG_SUPPORTED) &&
            (BITS_IN_JSAMPLE != 16 || defined(D_LOSSLESS_SUPPORTED)) */
 diff --git a/src/wrppm.c b/src/wrppm.c
-index dce648b..9017a44 100644
+index 70826bb..3035fe2 100644
 --- a/src/wrppm.c
 +++ b/src/wrppm.c
-@@ -389,5 +389,13 @@ _jinit_write_ppm(j_decompress_ptr cinfo)
+@@ -502,5 +502,13 @@ _jinit_write_ppm(j_decompress_ptr cinfo)
    return (djpeg_dest_ptr)dest;
  }
  

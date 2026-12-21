@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index a1293db..aa691b5 100644
+index 372caa9..14c771f 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -330,10 +330,6 @@ endif()
+@@ -326,10 +326,6 @@ endif()
  report_option(ENABLE_SHARED "Shared libraries")
  report_option(ENABLE_STATIC "Static libraries")
  
