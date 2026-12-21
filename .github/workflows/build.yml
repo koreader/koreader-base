@@ -51,6 +51,8 @@ jobs:
           python-version: '3.14'
 
       - name: Setup build environment
+        env:
+          MACPORTS_VERSION: '2.12.7'
         run: |
           set -x
           # python packages
@@ -60,7 +62,17 @@ jobs:
           unzip -j ninjatracing.zip '*/ninjatracing'
           install -m755 ninjatracing /usr/local/bin/
           rm ninjatracing*
-          # brew packages
+          # macports
+          case '${{ matrix.image }}' in
+            15) MACPORTS_FLAVOR='15-Sequoia' ;;
+            26) MACPORTS_FLAVOR='26-Tahoe' ;;
+            *) die 'unsupported macOS version: ${{ matrix.runs-on }}' ;;
+          esac
+          wget -qO macports.pkg "https://github.com/macports/macports-base/releases/download/v${MACPORTS_VERSION}/MacPorts-${MACPORTS_VERSION}-${MACPORTS_FLAVOR}.pkg"
+          sudo installer -pkg macports.pkg -target /
+          export PATH="/opt/local/bin:$PATH"
+          printf '%s\n' /opt/local/sbin /opt/local/bin /opt/local/libexec/gnubin >>"${GITHUB_PATH}"
+          # macports packages
           packages=(
             autoconf
             automake
@@ -68,28 +80,16 @@ jobs:
             binutils
             coreutils
             findutils
+            flock
+            gmake
             libtool
-            make
             nasm
             ninja
-            pkg-config
-            sdl3
+            pkgconf
+            SDL3
             util-linux
           )
-          # Don't auto-update.
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          # Don't upgrade already installed formulas.
-          export HOMEBREW_NO_INSTALL_UPGRADE=1
-          # Remove some installed packages to prevent brew
-          # from attempting (and failing) to upgrade them.
-          brew uninstall gradle maven
-          brew install --formula --overwrite --quiet "${packages[@]}"
-          brew_paths=(
-            "$(brew --prefix)/opt/findutils/libexec/gnubin"
-            "$(brew --prefix)/opt/make/libexec/gnubin"
-            "$(brew --prefix)/opt/util-linux/bin"
-          )
-          printf '%s\n' "${brew_paths[@]}" | tee -a "${GITHUB_PATH}"
+          sudo port install "${packages[@]}"
           # xcode
           sudo xcode-select -s /Applications/Xcode_${{ matrix.xcode_version }}.app
           xcodebuild -version
