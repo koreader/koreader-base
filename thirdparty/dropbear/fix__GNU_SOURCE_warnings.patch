@@ -1,8 +1,8 @@
 diff --git a/src/config.h.in b/src/config.h.in
-index 589786e7..dd796990 100644
+index 106cb2c4..54168df8 100644
 --- a/src/config.h.in
 +++ b/src/config.h.in
-@@ -450,7 +450,9 @@
+@@ -432,7 +432,9 @@
  #undef _FILE_OFFSET_BITS
  
  /* Use GNU extensions if glibc */
@@ -10,7 +10,7 @@ index 589786e7..dd796990 100644
  #undef _GNU_SOURCE
 +#endif
  
- /* Define for large files, on AIX-style hosts. */
+ /* Define to 1 on platforms where this makes off_t a 64-bit type. */
  #undef _LARGE_FILES
 diff --git a/src/dbutil.c b/src/dbutil.c
 index a3414131..0cbcd199 100644

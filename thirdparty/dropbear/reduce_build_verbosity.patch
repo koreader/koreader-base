@@ -1,8 +1,8 @@
 diff --git a/Makefile.in b/Makefile.in
-index 8f178ee2..571c02fb 100644
+index e602beee..d55d03d1 100644
 --- a/Makefile.in
 +++ b/Makefile.in
-@@ -168,7 +168,7 @@ $(OBJ_DIR):
+@@ -159,7 +159,7 @@ $(OBJ_DIR):
  	mkdir -p $@
  
  $(OBJ_DIR)/%.o: $(srcdir)/%.c $(HEADERS) | $(OBJ_DIR)

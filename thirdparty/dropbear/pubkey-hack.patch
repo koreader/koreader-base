@@ -1,33 +1,47 @@
 diff --git a/src/svr-authpubkey.c b/src/svr-authpubkey.c
-index 938b52da..86560df5 100644
+index 4abcdc40..22e816f3 100644
 --- a/src/svr-authpubkey.c
 +++ b/src/svr-authpubkey.c
-@@ -581,23 +581,7 @@ static int checkpubkeyperms() {
+@@ -542,37 +542,7 @@ static int checkpubkeyperms() {
  
  	TRACE(("enter checkpubkeyperms"))
  
 -	/* Walk back up path checking permissions, stopping at either homedir,
 -	 * or root if the path is outside of the homedir. */
--	while ((sep = strrchr(path, '/')) != NULL) {
--		if (sep == path) {	/* root directory */
--			sep++;
--		}
--		*sep = '\0';
--		if (checkfileperm(path) != DROPBEAR_SUCCESS) {
--			TRACE(("checkpubkeyperms: bad perm on %s", path))
--			ret = DROPBEAR_FAILURE;
--		}
--		if (strcmp(path, ses.authstate.pw_dir) == 0 || strcmp(path, "/") == 0) {
+-	while (1) {
+-		if (strlen(path) == 0) {
+-			/* top */
+-			ret = DROPBEAR_SUCCESS;
 -			break;
 -		}
+-		if (checkfileperm(path) != DROPBEAR_SUCCESS) {
+-			TRACE(("checkpubkeyperms: bad perm on %s", path))
+-			break;
+-		}
+-
+-		if (strcmp(path, ses.authstate.pw_dir) == 0) {
+-			/* homedir */
+-			TRACE(("homedir '%s'", path));
+-			ret = DROPBEAR_SUCCESS;
+-			break;
+-		}
+-
+-		sep = strrchr(path, '/');
+-		if (sep == NULL) {
+-			/* top directory has been checked */
+-			TRACE(("top"));
+-			ret = DROPBEAR_SUCCESS;
+-			break;
+-		}
+-		/* Drop the end path segment */
+-		*sep = '\0';
 -	}
 -
--	/* all looks ok, return success */
 +	ret = checkfileperm(path);
  	m_free(path);
  
  	TRACE(("leave checkpubkeyperms"))
-@@ -609,7 +593,6 @@ static int checkpubkeyperms() {
+@@ -584,7 +554,6 @@ static int checkpubkeyperms() {
  /* returns DROPBEAR_SUCCESS or DROPBEAR_FAILURE */
  static int checkfileperm(char * filename) {
  	struct stat filestat;
@@ -35,7 +49,7 @@ index 938b52da..86560df5 100644
  
  	TRACE(("enter checkfileperm(%s)", filename))
  
-@@ -617,25 +600,6 @@ static int checkfileperm(char * filename) {
+@@ -592,25 +561,6 @@ static int checkfileperm(char * filename) {
  		TRACE(("leave checkfileperm: stat() != 0"))
  		return DROPBEAR_FAILURE;
  	}
@@ -62,10 +76,10 @@ index 938b52da..86560df5 100644
  	TRACE(("leave checkfileperm: success"))
  	return DROPBEAR_SUCCESS;
 diff --git a/src/svr-runopts.c b/src/svr-runopts.c
-index e286682f..3c0abeb2 100644
+index 6d27b9e4..7b9febe2 100644
 --- a/src/svr-runopts.c
 +++ b/src/svr-runopts.c
-@@ -184,7 +184,7 @@ void svr_getopts(int argc, char ** argv) {
+@@ -176,7 +176,7 @@ void svr_getopts(int argc, char ** argv) {
  	svr_opts.hostkey = NULL;
  	svr_opts.delay_hostkey = 0;
  	svr_opts.pidfile = expand_homedir_path(DROPBEAR_PIDFILE);
