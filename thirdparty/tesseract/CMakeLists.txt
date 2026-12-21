@@ -4,7 +4,6 @@ list(APPEND PATCH_FILES
     trim_the_fat.patch
     simd_kill_switch.patch
     fix_valgrind_uninitialized_warning.patch
-    simd_neon_fix.patch
 )
 
 list(APPEND CMAKE_ARGS
@@ -28,8 +27,8 @@ list(APPEND BUILD_CMD COMMAND ninja)
 list(APPEND INSTALL_CMD COMMAND ${CMAKE_COMMAND} --install .)
 
 external_project(
-    DOWNLOAD URL c7bfbb45c1284a073864afff8997dc70
-    https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.5.tar.gz
+    DOWNLOAD URL 161bc04398136096718f962258632ac9
+    https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.6.tar.gz
     PATCH_FILES ${PATCH_FILES}
     CMAKE_ARGS ${CMAKE_ARGS}
     BUILD_COMMAND ${BUILD_CMD}

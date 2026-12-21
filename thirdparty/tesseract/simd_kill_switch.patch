@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index e788748c..76060196 100644
+index 66dd904..6d2ea11 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -95,6 +95,7 @@ option(ENABLE_LTO "Enable link-time optimization" OFF)
@@ -19,7 +19,7 @@ index e788748c..76060196 100644
  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86|x86_64|AMD64|amd64|i386|i686")
  
    set(HAVE_NEON FALSE)
-@@ -280,6 +283,7 @@ else()
+@@ -297,6 +300,7 @@ else()
    set(HAVE_SSE4_1 FALSE)
  
  endif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86|x86_64|AMD64|amd64|i386|i686")
@@ -28,10 +28,10 @@ index e788748c..76060196 100644
  if(HAVE_NEON)
    message(STATUS "LTO build is not supported on arm/RBPi.")
 diff --git a/src/arch/simddetect.cpp b/src/arch/simddetect.cpp
-index cf84cb39..c8b0ee57 100644
+index 34eee40..7e2a27d 100644
 --- a/src/arch/simddetect.cpp
 +++ b/src/arch/simddetect.cpp
-@@ -289,6 +289,7 @@ SIMDDetect::SIMDDetect() {
+@@ -335,6 +335,7 @@ SIMDDetect::SIMDDetect() {
    // The fallback is a generic dot product calculation.
    SetDotProduct(DotProductGeneric);
  
@@ -39,7 +39,7 @@ index cf84cb39..c8b0ee57 100644
  #if defined(HAS_CPUID)
  #  if defined(__GNUC__)
    unsigned int eax, ebx, ecx, edx;
-@@ -441,6 +442,7 @@ SIMDDetect::SIMDDetect() {
+@@ -531,6 +532,7 @@ SIMDDetect::SIMDDetect() {
      SetDotProduct(DotProductGeneric, &IntSimdMatrix::intSimdMatrixRVV);
  #endif
    }
@@ -47,7 +47,7 @@ index cf84cb39..c8b0ee57 100644
  
  }
  
-@@ -460,6 +462,7 @@ void SIMDDetect::Update() {
+@@ -553,6 +555,7 @@ void SIMDDetect::Update() {
      // Native optimized code selected by config variable.
      SetDotProduct(DotProductNative, IntSimdMatrix::intSimdMatrix);
      dotproduct_method = "native";
@@ -55,7 +55,7 @@ index cf84cb39..c8b0ee57 100644
  #if defined(HAVE_AVX2)
    } else if (dotproduct == "avx2") {
      // AVX2 selected by config variable.
-@@ -495,6 +498,7 @@ void SIMDDetect::Update() {
+@@ -589,6 +592,7 @@ void SIMDDetect::Update() {
                                        ? &IntSimdMatrix::intSimdMatrixNEONDotProd
                                        : &IntSimdMatrix::intSimdMatrixNEON);
      dotproduct_method = "neon";

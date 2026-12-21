@@ -1,8 +1,8 @@
 diff --git a/src/api/baseapi.cpp b/src/api/baseapi.cpp
-index f74f7ee4..5905ada0 100644
+index 4c27352..de4928c 100644
 --- a/src/api/baseapi.cpp
 +++ b/src/api/baseapi.cpp
-@@ -121,6 +121,7 @@ static const char *kOldVarsFile = "failed_vars.txt";
+@@ -117,6 +117,7 @@ const char kUNLVSuspect = '^';
  static const char *kInputFile = "noname.tif";
  static const char kUnknownFontName[] = "UnknownFont";
  
@@ -10,7 +10,7 @@ index f74f7ee4..5905ada0 100644
  static STRING_VAR(classify_font_name, kUnknownFontName,
                    "Default font name to be used in training");
  
-@@ -148,6 +149,7 @@ static void ExtractFontName(std::string_view filename, std::string* fontname) {
+@@ -144,6 +145,7 @@ static void ExtractFontName(std::string_view filename, std::string* fontname) {
    }
  }
  #endif
@@ -18,7 +18,7 @@ index f74f7ee4..5905ada0 100644
  
  /* Add all available languages recursively.
   */
-@@ -771,7 +773,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
+@@ -774,7 +776,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
    }
    // Training line recognition (tessedit_train_line_recognizer, used by the
    // lstm.train config together with tessedit_init_config_only) needs no model.
@@ -27,7 +27,7 @@ index f74f7ee4..5905ada0 100644
        tesseract_->unicharset.size() <= SPECIAL_UNICHAR_CODES_COUNT) {
      // Only the special unichars are present, so no language data was loaded:
      // Init was called without a language (which loads nothing), Init failed
-@@ -794,8 +796,8 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
+@@ -797,8 +799,8 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
    // training data or show the results need the normal path.
    bool by_columns = tesseract_->textord_auto_columns &&
                      PSM_COL_FIND_ENABLED(tesseract_->tessedit_pageseg_mode) &&
@@ -38,7 +38,7 @@ index f74f7ee4..5905ada0 100644
  #ifndef DISABLED_LEGACY_ENGINE
    if (tesseract_->tessedit_resegment_from_line_boxes ||
        tesseract_->tessedit_resegment_from_boxes ||
-@@ -805,6 +807,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
+@@ -808,6 +810,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
      by_columns = false;
    }
  #endif // ndef DISABLED_LEGACY_ENGINE
@@ -46,7 +46,7 @@ index f74f7ee4..5905ada0 100644
    if (by_columns) {
      const int result = RecognizeMultiColumn(monitor);
      if (result != 0) {
-@@ -822,6 +825,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
+@@ -825,6 +828,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
    }
  
    tesseract_->SetBlackAndWhitelist();
@@ -54,7 +54,7 @@ index f74f7ee4..5905ada0 100644
  #ifndef DISABLED_LEGACY_ENGINE
    if (tesseract_->tessedit_resegment_from_line_boxes) {
      page_res_ = tesseract_->ApplyBoxes(input_file_.c_str(), true, block_list_);
-@@ -829,6 +833,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
+@@ -832,6 +836,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
      page_res_ = tesseract_->ApplyBoxes(input_file_.c_str(), false, block_list_);
    } else
  #endif // ndef DISABLED_LEGACY_ENGINE
@@ -62,15 +62,15 @@ index f74f7ee4..5905ada0 100644
    {
      page_res_ =
          new PAGE_RES(tesseract_->AnyLSTMLang(), block_list_, &tesseract_->prev_word_best_choice_);
-@@ -838,6 +843,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
+@@ -843,6 +848,7 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
      return -1;
    }
  
 +#if 0
    if (tesseract_->tessedit_train_line_recognizer) {
      if (!tesseract_->TrainLineRecognizer(input_file_.c_str(), output_file_, block_list_)) {
-       return -1;
-@@ -851,8 +857,10 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
+       // The words in page_res_ have no choices.
+@@ -858,8 +864,10 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
      return 0;
    }
  #endif // ndef DISABLED_LEGACY_ENGINE
@@ -81,9 +81,9 @@ index f74f7ee4..5905ada0 100644
    if (tesseract_->interactive_display_mode) {
  #ifndef GRAPHICS_DISABLED
      tesseract_->pgeditor_main(rect_width_, rect_height_, page_res_);
-@@ -862,7 +870,10 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
-     delete page_res_;
+@@ -870,7 +878,10 @@ int TessBaseAPI::Recognize(ETEXT_DESC *monitor) {
      page_res_ = nullptr;
+     recognition_done_ = false;
      return -1;
 -#ifndef DISABLED_LEGACY_ENGINE
 +#else
@@ -93,7 +93,7 @@ index f74f7ee4..5905ada0 100644
    } else if (tesseract_->tessedit_train_from_boxes) {
      std::string fontname;
      ExtractFontName(output_file_, &fontname);
-@@ -1057,10 +1068,12 @@ bool TessBaseAPI::ProcessPages(const char *filename, const char *retry_config, i
+@@ -1065,10 +1076,12 @@ bool TessBaseAPI::ProcessPages(const char *filename, const char *retry_config, i
    bool result = ProcessPagesInternal(filename, retry_config, timeout_millisec, renderer);
  #ifndef DISABLED_LEGACY_ENGINE
    if (result) {
@@ -107,7 +107,7 @@ index f74f7ee4..5905ada0 100644
  #endif // ndef DISABLED_LEGACY_ENGINE
    return result;
 diff --git a/src/ccmain/paragraphs.cpp b/src/ccmain/paragraphs.cpp
-index e04c2336..b7fdcd0e 100644
+index 38472ca..190f37f 100644
 --- a/src/ccmain/paragraphs.cpp
 +++ b/src/ccmain/paragraphs.cpp
 @@ -137,6 +137,8 @@ static std::string RtlEmbed(const std::string &word, bool rtlify) {
@@ -131,7 +131,7 @@ index e04c2336..b7fdcd0e 100644
  static void PrintRowRange(const std::vector<RowScratchRegisters> &rows, int row_start,
                            int row_end) {
 diff --git a/src/ccmain/recogtraining.cpp b/src/ccmain/recogtraining.cpp
-index 0a6d0af1..e50e9fe8 100644
+index c17196e..7305b2f 100644
 --- a/src/ccmain/recogtraining.cpp
 +++ b/src/ccmain/recogtraining.cpp
 @@ -34,12 +34,14 @@ const int16_t kMaxBoxEdgeDiff = 2;
@@ -148,12 +148,12 @@ index 0a6d0af1..e50e9fe8 100644
 +#endif
  
    std::string output_fname = filename;
-   const char *lastdot = strrchr(output_fname.c_str(), '.');
+   auto lastdot = output_fname.find_last_of('.');
 diff --git a/src/ccmain/tessedit.cpp b/src/ccmain/tessedit.cpp
-index 3463806b..22635e00 100644
+index ad5e05c..35709d7 100644
 --- a/src/ccmain/tessedit.cpp
 +++ b/src/ccmain/tessedit.cpp
-@@ -220,7 +220,7 @@ bool Tesseract::init_tesseract_lang_data(const std::string &language, OcrEngineM
+@@ -228,7 +228,7 @@ bool Tesseract::init_tesseract_lang_data(const std::string &language, OcrEngineM
    unichar_ambigs.InitUnicharAmbigs(unicharset, use_ambigs_for_adaption);
    unichar_ambigs.LoadUniversal(encoder_unicharset, &unicharset);
  
@@ -163,7 +163,7 @@ index 3463806b..22635e00 100644
                                       use_ambigs_for_adaption, &unicharset);
    }
 diff --git a/src/ccmain/tesseractclass.cpp b/src/ccmain/tesseractclass.cpp
-index 102a3832..cb52e8d7 100644
+index 823c265..bca7493 100644
 --- a/src/ccmain/tesseractclass.cpp
 +++ b/src/ccmain/tesseractclass.cpp
 @@ -51,6 +51,7 @@
@@ -206,10 +206,10 @@ index 102a3832..cb52e8d7 100644
      , BOOL_MEMBER(tessedit_override_permuter, true, "According to dict_word", this->params())
      , STRING_MEMBER(tessedit_load_sublangs, "", "List of languages to load with this one",
 diff --git a/src/ccmain/tesseractclass.h b/src/ccmain/tesseractclass.h
-index 0735695b..80b85216 100644
+index f83e5fc..693d115 100644
 --- a/src/ccmain/tesseractclass.h
 +++ b/src/ccmain/tesseractclass.h
-@@ -765,11 +765,13 @@ public:
+@@ -810,11 +810,13 @@ public:
    float ComputeCompatibleXheight(WERD_RES *word_res, float *baseline_shift);
    //// Data members ///////////////////////////////////////////////////////
    // TODO(ocr-team): Find and remove obsolete parameters.
@@ -223,7 +223,7 @@ index 0735695b..80b85216 100644
    BOOL_VAR_H(tessedit_dump_pageseg_images);
    // TODO: remove deprecated tessedit_do_invert in release 6.
    BOOL_VAR_H(tessedit_do_invert);
-@@ -786,7 +788,9 @@ public:
+@@ -831,7 +833,9 @@ public:
    STRING_VAR_H(tessedit_char_blacklist);
    STRING_VAR_H(tessedit_char_whitelist);
    STRING_VAR_H(tessedit_char_unblacklist);
@@ -233,7 +233,7 @@ index 0735695b..80b85216 100644
    INT_VAR_H(pageseg_devanagari_split_strategy);
    INT_VAR_H(ocr_devanagari_split_strategy);
    STRING_VAR_H(tessedit_write_params_to_file);
-@@ -955,7 +959,9 @@ public:
+@@ -1000,7 +1004,9 @@ public:
    BOOL_VAR_H(tessedit_create_boxfile);
    INT_VAR_H(tessedit_page_number);
    BOOL_VAR_H(tessedit_write_images);
@@ -244,10 +244,10 @@ index 0735695b..80b85216 100644
    BOOL_VAR_H(tessedit_override_permuter);
    STRING_VAR_H(tessedit_load_sublangs);
 diff --git a/src/classify/adaptmatch.cpp b/src/classify/adaptmatch.cpp
-index 15945139..2d1702d0 100644
+index 11fbbc7..ad90709 100644
 --- a/src/classify/adaptmatch.cpp
 +++ b/src/classify/adaptmatch.cpp
-@@ -2179,6 +2179,8 @@ void Classify::ShowBestMatchFor(int shape_id, const INT_FEATURE_STRUCT *features
+@@ -2222,6 +2222,8 @@ void Classify::ShowBestMatchFor(int shape_id, const INT_FEATURE_STRUCT *features
  
  #endif // !GRAPHICS_DISABLED
  
@@ -256,7 +256,7 @@ index 15945139..2d1702d0 100644
  // Returns a string for the classifier class_id: either the corresponding
  // unicharset debug_str or the shape_table_ debug str.
  std::string Classify::ClassIDToDebugStr(const INT_TEMPLATES_STRUCT *templates, int class_id,
-@@ -2193,6 +2195,8 @@ std::string Classify::ClassIDToDebugStr(const INT_TEMPLATES_STRUCT *templates, i
+@@ -2236,6 +2238,8 @@ std::string Classify::ClassIDToDebugStr(const INT_TEMPLATES_STRUCT *templates, i
    return class_string;
  }
  
@@ -266,7 +266,7 @@ index 15945139..2d1702d0 100644
  int Classify::ClassAndConfigIDToFontOrShapeID(int class_id, int int_result_config) const {
    int font_set_id = PreTrainedTemplates->Class[class_id]->font_set_id;
 diff --git a/src/classify/classify.h b/src/classify/classify.h
-index fcbcfbb7..dc9e815e 100644
+index 69da74e..3e56fd6 100644
 --- a/src/classify/classify.h
 +++ b/src/classify/classify.h
 @@ -214,10 +214,12 @@ public:
@@ -283,10 +283,10 @@ index fcbcfbb7..dc9e815e 100644
    // shape_table_ present: a shape_table_ index OR
    // No shape_table_: a font ID.
 diff --git a/src/classify/intmatcher.cpp b/src/classify/intmatcher.cpp
-index d374f146..0bb19b8e 100644
+index e66c0b4..b08b86c 100644
 --- a/src/classify/intmatcher.cpp
 +++ b/src/classify/intmatcher.cpp
-@@ -314,6 +314,8 @@ for (int bit = 0; bit < BITS_PER_WERD/NUM_BITS_PER_CLASS; bit++) {
+@@ -321,6 +321,8 @@ for (int bit = 0; bit < BITS_PER_WERD/NUM_BITS_PER_CLASS; bit++) {
      }
    }
  
@@ -295,7 +295,7 @@ index d374f146..0bb19b8e 100644
    /** Prints debug info on the class pruner matches for the pruned classes only.
     */
    void DebugMatch(const Classify &classify, const INT_TEMPLATES_STRUCT *int_templates,
-@@ -364,6 +366,8 @@ for (int bit = 0; bit < BITS_PER_WERD/NUM_BITS_PER_CLASS; bit++) {
+@@ -371,6 +373,8 @@ for (int bit = 0; bit < BITS_PER_WERD/NUM_BITS_PER_CLASS; bit++) {
      }
    }
  
@@ -304,7 +304,7 @@ index d374f146..0bb19b8e 100644
    /// Copies the pruned, sorted classes into the output results and returns
    /// the number of classes.
    int SetupResults(std::vector<CP_RESULT_STRUCT> *results) const {
-@@ -448,6 +452,7 @@ int Classify::PruneClasses(const INT_TEMPLATES_STRUCT *int_templates, int num_fe
+@@ -455,6 +459,7 @@ int Classify::PruneClasses(const INT_TEMPLATES_STRUCT *int_templates, int num_fe
    pruner.PruneAndSort(classify_class_pruner_threshold, keep_this, shape_table_ == nullptr,
                        unicharset);
  
@@ -312,7 +312,7 @@ index d374f146..0bb19b8e 100644
    if (classify_debug_level > 2) {
      pruner.DebugMatch(*this, int_templates, features);
    }
-@@ -455,6 +460,7 @@ int Classify::PruneClasses(const INT_TEMPLATES_STRUCT *int_templates, int num_fe
+@@ -462,6 +467,7 @@ int Classify::PruneClasses(const INT_TEMPLATES_STRUCT *int_templates, int num_fe
      pruner.SummarizeResult(*this, int_templates, expected_num_features,
                             classify_class_pruner_multiplier, normalization_factors);
    }
@@ -321,7 +321,7 @@ index d374f146..0bb19b8e 100644
    return pruner.SetupResults(results);
  }
 diff --git a/src/classify/shapeclassifier.cpp b/src/classify/shapeclassifier.cpp
-index 5e03eaf6..c1aac090 100644
+index 5e03eaf..c1aac09 100644
 --- a/src/classify/shapeclassifier.cpp
 +++ b/src/classify/shapeclassifier.cpp
 @@ -167,6 +167,8 @@ int ShapeClassifier::DisplayClassifyAs(const TrainingSample &/*sample*/,
@@ -343,7 +343,7 @@ index 5e03eaf6..c1aac090 100644
  // regardless of font.
  void ShapeClassifier::FilterDuplicateUnichars(std::vector<ShapeRating> *results) const {
 diff --git a/src/classify/shapeclassifier.h b/src/classify/shapeclassifier.h
-index 1412765b..2fc7d5a4 100644
+index 1412765..2fc7d5a 100644
 --- a/src/classify/shapeclassifier.h
 +++ b/src/classify/shapeclassifier.h
 @@ -101,11 +101,13 @@ public:
@@ -361,7 +361,7 @@ index 1412765b..2fc7d5a4 100644
  protected:
    // Removes any result that has all its unichars covered by a better choice,
 diff --git a/src/classify/shapetable.cpp b/src/classify/shapetable.cpp
-index 7fb1e072..8a30c0cf 100644
+index 7fb1e07..8a30c0c 100644
 --- a/src/classify/shapetable.cpp
 +++ b/src/classify/shapetable.cpp
 @@ -293,6 +293,8 @@ void ShapeTable::ReMapClassIds(const std::vector<int> &unicharset_map) {
@@ -383,7 +383,7 @@ index 7fb1e072..8a30c0cf 100644
  // Returns the assigned index.
  unsigned ShapeTable::AddShape(int unichar_id, int font_id) {
 diff --git a/src/classify/shapetable.h b/src/classify/shapetable.h
-index 8497b786..4499045a 100644
+index 8497b78..4499045 100644
 --- a/src/classify/shapetable.h
 +++ b/src/classify/shapetable.h
 @@ -263,10 +263,12 @@ public:
