@@ -1,8 +1,8 @@
 diff --git a/src/svr-chansession.c b/src/svr-chansession.c
-index a2ea1fcf..fb1a7260 100644
+index 96549183..4c22937f 100644
 --- a/src/svr-chansession.c
 +++ b/src/svr-chansession.c
-@@ -692,6 +692,19 @@ static int sessioncommand(struct Channel *channel, struct ChanSess *chansess,
+@@ -694,6 +694,19 @@ static int sessioncommand(struct Channel *channel, struct ChanSess *chansess,
  				TRACE(("leave sessioncommand, command too long %d", cmdlen))
  				return DROPBEAR_FAILURE;
  			}

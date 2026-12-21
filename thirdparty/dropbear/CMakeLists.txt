@@ -78,8 +78,8 @@ list(APPEND BUILD_CMD make ${PROGRAMS})
 append_binary_install_command(INSTALL_CMD ${PROGRAMS})
 
 external_project(
-    DOWNLOAD URL 48f743dbfc9dfaacd678a2045189aa75
-    https://github.com/mkj/dropbear/archive/refs/tags/DROPBEAR_2026.94.tar.gz
+    DOWNLOAD URL b63327b2001658e8c2ef0f100e169455
+    https://github.com/mkj/dropbear/archive/refs/tags/DROPBEAR_2026.95.tar.gz
     PATCH_FILES ${PATCH_FILES}
     CONFIGURE_COMMAND ${CFG_CMD}
     BUILD_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/localoptions.h
