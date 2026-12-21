@@ -1,5 +1,5 @@
 diff --git a/src/video/cocoa/SDL_cocoaevents.m b/src/video/cocoa/SDL_cocoaevents.m
-index 5d561dbc9..2c3d9075d 100644
+index 5d561db..2c3d907 100644
 --- a/src/video/cocoa/SDL_cocoaevents.m
 +++ b/src/video/cocoa/SDL_cocoaevents.m
 @@ -41,6 +41,18 @@ static SDL_Window *FindSDLWindowForNSWindow(NSWindow *win)
