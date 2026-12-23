@@ -228,6 +228,7 @@ local function translateEvent(t, par1, par2)
             --       as we don't need an extra function call to get at the coordinates with those.
             -- par1 is the index to the base pointer for the current frame, as InkView seems to be keeping a number of past frames in memory...
             local mtp = compat.GetTouchInfoI(par1)
+            if mtp == nil then return 0 end
             for i = 1, par2 - 1 do
                 -- NOTE: We're making a very shaky assumption that the index here roughly translates to a *stable* slot number,
                 --       and as such that POINTER events are always at 0, which is why we're skipping it...
@@ -235,7 +236,7 @@ local function translateEvent(t, par1, par2)
                 -- GetTouchInfoI may fail or return a !active contact, try to handle it to avoid spitting out a (0, 0) contact...
                 -- NOTE: That does not seem to be indicative of a contact lift,
                 --       which means we have no way of detecting a lift on slot > 0 until *all* contacts are lifted...
-                if mt.active ~= 0 then
+                if mt.active and mt.active ~= 0 then
                     genEmuEvent(C.EV_ABS, C.ABS_MT_SLOT, i)
                     if setContactDown(i, true) then
                         genEmuEvent(C.EV_ABS, C.ABS_MT_TRACKING_ID, i)
