@@ -94,4 +94,76 @@ describe("zlib module", function()
     it("should keep the legacy one-shot zlib API working", function()
         assert.is_equal(BODY, zlib.zlib_uncompress(zlib.zlib_compress(BODY), #BODY))
     end)
+
+    it("should pass plain (non-gzip) bodies through the sink unchanged", function()
+        local sunk = {}
+        local sink = assert(zlib.zlib_inflate_sink(function(chunk)
+            if chunk then sunk[#sunk + 1] = chunk end
+            return 1
+        end))
+        -- one byte at a time, including a leading 0x1f that is not gzip magic
+        local plain = "\x1f" .. BODY
+        for i = 1, #plain do
+            assert.is_equal(1, sink(plain:sub(i, i)))
+        end
+        assert.is_equal(1, sink(nil))
+        assert.is_equal(plain, table.concat(sunk))
+    end)
+
+    it("should detect gzip when the magic is split across chunks", function()
+        local sunk = {}
+        local sink = assert(zlib.zlib_inflate_sink(function(chunk)
+            if chunk then sunk[#sunk + 1] = chunk end
+            return 1
+        end))
+        assert.is_equal(1, sink("\x1f"))
+        assert.is_equal(1, sink("\x8b" .. GZ_PLAIN:sub(3)))
+        assert.is_equal(1, sink(nil))
+        assert.is_equal(BODY, table.concat(sunk))
+    end)
+
+    it("should pass through bodies shorter than two bytes", function()
+        local function collect(chunks)
+            local sunk = {}
+            local sink = assert(zlib.zlib_inflate_sink(function(chunk)
+                if chunk then sunk[#sunk + 1] = chunk end
+                return 1
+            end))
+            for _, chunk in ipairs(chunks) do
+                assert.is_equal(1, sink(chunk))
+            end
+            assert.is_equal(1, sink(nil))
+            return table.concat(sunk)
+        end
+        assert.is_equal("x", collect({ "x" }))
+        assert.is_equal("\x1f", collect({ "\x1f" }))
+        assert.is_equal("", collect({}))
+        assert.is_equal("", collect({ "" }))
+    end)
+
+    it("should still cap pass-through output at max_size", function()
+        local sink = assert(zlib.zlib_inflate_sink(function() return 1 end, nil, 3))
+        assert.is_equal(1, sink("ab"))
+        local ret, err = sink("cd")
+        assert.is_nil(ret)
+        assert.is_not_nil(err)
+    end)
+
+    it("should not crash when a stream is dropped without close", function()
+        local function dropped()
+            local stream = assert(zlib.zlib_inflate_stream())
+            assert(stream:push(GZ_PLAIN:sub(1, 20)))
+            return nil -- stream and its z_stream become garbage here
+        end
+        dropped()
+        local function closed_then_dropped()
+            local stream = assert(zlib.zlib_inflate_stream())
+            stream:close()
+            stream:close() -- idempotent; finalizer must not release again
+            return nil
+        end
+        closed_then_dropped()
+        collectgarbage("collect")
+        collectgarbage("collect")
+    end)
 end)

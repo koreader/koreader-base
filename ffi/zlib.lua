@@ -83,6 +83,8 @@ function zlib.zlib_inflate_stream(window_bits, max_size)
     if res ~= Z_OK then
         return nil, "zlib inflateInit2 failed (" .. tostring(res) .. ")"
     end
+    -- Release the zlib state if the stream is collected without close().
+    strm = ffi.gc(strm, libz.inflateEnd)
     return setmetatable({
         strm = strm,
         outbuf = ffi.new("uint8_t[?]", OUT_CHUNK),
@@ -99,6 +101,7 @@ end
 function InflateStream:close()
     if not self.closed then
         self.closed = true
+        ffi.gc(self.strm, nil) -- detach the finalizer before releasing the state
         libz.inflateEnd(self.strm)
     end
 end
@@ -108,7 +111,9 @@ end
 -- Returns true, or nil, err.
 local function inflate_in(self, src_ptr, src_len, out)
     local strm = self.strm[0]
-    strm.next_in = src_ptr
+    -- The generated header drops zlib's `z_const`, so next_in is a
+    -- plain Bytef*; inflate never writes to the input.
+    strm.next_in = ffi.cast("Bytef *", src_ptr)
     strm.avail_in = src_len
     while true do
         strm.next_out = self.outbuf
@@ -240,34 +245,106 @@ end
 --- finishes the stream: it fails if the input was truncated or corrupt.
 --- Suitable as the `sink` of an HTTP request expecting a gzip (or zlib)
 --- response body, so no whole-body buffering is needed.
+---
+--- With the default GZIP window bits, a body that does not start with
+--- the gzip magic (`0x1f 0x8b`) is passed through unchanged instead of
+--- failing: servers may ignore `Accept-Encoding: gzip` and reply in
+--- plain text. Up to the first two bytes are buffered to make that
+--- call (a chunk may hold only the first magic byte); the inflate
+--- stream is created lazily once gzip data is confirmed, so no state
+--- is held in pass-through mode. `max_size` also caps pass-through
+--- output. Explicit non-GZIP window bits keep the strict behaviour.
 ---@param sink function downstream sink, called with decompressed chunks and finally nil
 ---@param window_bits integer|nil one of `zlib.WINDOW_BITS` (default GZIP)
 ---@param max_size integer|nil maximum total decompressed size
 ---@return function sink|nil
 ---@return string|nil err
 function zlib.zlib_inflate_sink(sink, window_bits, max_size)
-    local stream, err = zlib.zlib_inflate_stream(window_bits or zlib.WINDOW_BITS.GZIP, max_size)
-    if not stream then return nil, err end
-    return function(chunk)
-        if chunk then
-            local out, perr = stream:push(chunk)
-            if not out then return nil, perr end
-            if out ~= "" then
-                local ret, serr = sink(out)
-                if not ret then
-                    stream:close()
-                    return nil, serr
-                end
+    local effective = window_bits or zlib.WINDOW_BITS.GZIP
+    local sniff = effective == zlib.WINDOW_BITS.GZIP
+    local stream
+    if not sniff then
+        local err
+        stream, err = zlib.zlib_inflate_stream(effective, max_size)
+        if not stream then return nil, err end
+    end
+    local pending = "" -- bytes held back while sniffing for the gzip magic
+    local passthrough = false
+    local finished = false
+    local total_out = 0 -- pass-through output, for max_size
+
+    local function forward(data)
+        if data == "" then return 1 end
+        if passthrough then
+            total_out = total_out + #data
+            if max_size and total_out > max_size then
+                return nil, "decompressed size exceeds limit (" .. tostring(max_size) .. ")"
             end
+        end
+        local ret, serr = sink(data)
+        if not ret then return nil, serr end
+        return 1
+    end
+
+    local function inflate_and_forward(data)
+        local out, perr = stream:push(data)
+        if not out then return nil, perr end
+        local ret, ferr = forward(out)
+        if not ret then
+            stream:close()
+            return nil, ferr
+        end
+        return 1
+    end
+
+    return function(chunk)
+        if finished then
+            return nil, "zlib inflate sink is already finished"
+        end
+        if chunk then
+            if passthrough then
+                return forward(chunk)
+            end
+            if stream then
+                return inflate_and_forward(chunk)
+            end
+            -- Sniffing: decide only once two bytes are available.
+            pending = pending .. chunk
+            if #pending < 2 then return 1 end
+            if pending:sub(1, 2) == "\x1f\x8b" then
+                local err
+                stream, err = zlib.zlib_inflate_stream(effective, max_size)
+                if not stream then return nil, err end
+                local data = pending
+                pending = ""
+                return inflate_and_forward(data)
+            end
+            passthrough = true
+            local data = pending
+            pending = ""
+            return forward(data)
+        end
+        finished = true
+        if passthrough then
+            local ret, serr = sink(nil)
+            if not ret then return nil, serr end
             return 1
         end
-        local tail, ferr = stream:finish()
-        if not tail then return nil, ferr end
-        if tail ~= "" then
-            local ret, serr = sink(tail)
+        if stream then
+            local tail, ferr = stream:finish()
+            if not tail then return nil, ferr end
+            local ret, serr = forward(tail)
             if not ret then return nil, serr end
+            ret, serr = sink(nil)
+            if not ret then return nil, serr end
+            return 1
         end
-        local ret, serr = sink(nil)
+        -- Fewer than two bytes in total: cannot be gzip, pass through.
+        passthrough = true
+        local ret, serr = forward(pending)
+        pending = ""
+        if not ret then return nil, serr end
+        ret, serr = sink(nil)
         if not ret then return nil, serr end
         return 1
     end
