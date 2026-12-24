@@ -553,19 +553,19 @@ void BB_fill_rect_RGB32(BlitBuffer * restrict bb, unsigned int x, unsigned int y
             // We do NOT want to stomp on the alpha byte here...
             if (rx == 0 && rw == bb->w) {
                 // Single step for contiguous scanlines
-                const uint16_t src = (uint16_t) Y8_To_Y8A(RGB_To_A(color->r, color->g, color->b));
+                const Color8A src = ColorRGB32_To_Color8A(color);
                 //fprintf(stdout, "%s: Full BB8A paintRect\n", __FUNCTION__);
-                uint16_t * restrict p = (uint16_t *) (bb->data + bb->stride*ry);
+                Color8A * restrict p = (Color8A *) (bb->data + bb->stride*ry);
                 size_t px_count = bb->pixel_stride*rh;
                 while (px_count--) {
                     *p++ = src;
                 }
             } else {
                 // Scanline per scanline
-                const uint16_t src = (uint16_t) Y8_To_Y8A(RGB_To_A(color->r, color->g, color->b));
+                const Color8A src = ColorRGB32_To_Color8A(color);
                 //fprintf(stdout, "%s: Scanline BB8A paintRect\n", __FUNCTION__);
                 for (unsigned int j = ry; j < ry+rh; j++) {
-                    uint16_t * restrict p = (uint16_t *) (bb->data + bb->stride*j) + rx;
+                    Color8A * restrict p = (Color8A *) (bb->data + bb->stride*j) + rx;
                     size_t px_count = rw;
                     while (px_count--) {
                         *p++ = src;
