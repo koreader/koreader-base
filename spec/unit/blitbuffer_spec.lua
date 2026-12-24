@@ -405,6 +405,20 @@ describe("Blitbuffer unit tests", function()
             assert.are.equal(0, bb:getPixel(31, 99).a)
         end)
 
+        it("should keep the alpha of the color when painting a rect on BB8A", function()
+            local bb = Blitbuffer.new(20, 10, Blitbuffer.TYPE_BB8A)
+            bb:fill(Blitbuffer.COLOR_WHITE)
+
+            -- Scanline per scanline
+            bb:paintRectRGB32(3, 2, 5, 4, Blitbuffer.ColorRGB32(0, 0, 0, 0x80))
+            assert.True(bb:getPixel(4, 3) == Blitbuffer.Color8A(0, 0x80))
+            assert.True(bb:getPixel(2, 2) == Blitbuffer.Color8A(0xFF, 0xFF))
+
+            -- Full width
+            bb:paintRectRGB32(0, 0, 20, 10, Blitbuffer.ColorRGB32(0, 0, 0, 0))
+            assert.True(bb:getPixel(4, 3) == Blitbuffer.Color8A(0, 0))
+        end)
+
         it("should do color comparison correctly", function()
             assert.True(Blitbuffer.Color4(122) == Blitbuffer.Color4(122))
             assert.True(Blitbuffer.Color4L(122) == Blitbuffer.Color4L(122))
