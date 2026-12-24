@@ -1,0 +1,97 @@
+require("ffi_wrapper")
+
+describe("zlib module", function()
+    local zlib
+
+    -- Vectors generated with Python's gzip/zlib (mtime=0 where applicable).
+    local BODY = '{"hello":"KOReader gzip world","n":42}'
+    local GZ_PLAIN = "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff\xab\x56\xca\x48\xcd\xc9\xc9\x57\xb2\x52\xf2\xf6\x0f\x4a\x4d\x4c\x49\x2d\x52\x48\xaf\xca\x2c\x50\x28\xcf\x2f\xca\x49\x51\xd2\x51\xca\x53\xb2\x32\x31\xaa\x05\x00\x77\xe6\xe8\x55\x26\x00\x00\x00"
+    local GZ_EMPTY = "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff\x03\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    -- same payload with an FNAME header field ("payload.json")
+    local GZ_NAMED = "\x1f\x8b\x08\x08\x00\x00\x00\x00\x00\xff\x70\x61\x79\x6c\x6f\x61\x64\x2e\x6a\x73\x6f\x6e\x00\xab\x56\xca\x48\xcd\xc9\xc9\x57\xb2\x52\xf2\xf6\x0f\x4a\x4d\x4c\x49\x2d\x52\x48\xaf\xca\x2c\x50\x28\xcf\x2f\xca\x49\x51\xd2\x51\xca\x53\xb2\x32\x31\xaa\x05\x00\x77\xe6\xe8\x55\x26\x00\x00\x00"
+    -- two concatenated members, split mid-payload
+    local GZ_MULTI = "\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff\xab\x56\xca\x48\xcd\xc9\xc9\x57\xb2\x52\x02\x00\x5b\xdb\x15\x10\x0a\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff\xf3\xf6\x0f\x4a\x4d\x4c\x49\x2d\x52\x48\xaf\xca\x2c\x50\x28\xcf\x2f\xca\x49\x51\xd2\x51\xca\x53\xb2\x32\x31\xaa\x05\x00\x15\x78\x82\x00\x1c\x00\x00\x00"
+    local GZ_CORRUPT = "\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff\xab\x56\x35\x48\xcd\xc9\xc9\x57\xb2\x52\xf2\xf6\x0f\x4a\x4d\x4c\x49\x2d\x52\x48\xaf\xca\x2c\x50\x28\xcf\x2f\xca\x49\x51\xd2\x51\xca\x53\xb2\x32\x31\xaa\x05\x00\x77\xe6\xe8\x55\x26\x00\x00\x00"
+    local Z_PLAIN = "\x78\x9c\xab\x56\xca\x48\xcd\xc9\xc9\x57\xb2\x52\xf2\xf6\x0f\x4a\x4d\x4c\x49\x2d\x52\x48\xaf\xca\x2c\x50\x28\xcf\x2f\xca\x49\x51\xd2\x51\xca\x53\xb2\x32\x31\xaa\x05\x00\xf9\x3d\x0c\x5c"
+
+    setup(function()
+        zlib = require("ffi/zlib")
+    end)
+
+    it("should decompress gzip data in one shot", function()
+        assert.is_equal(BODY, zlib.zlib_gzip_uncompress(GZ_PLAIN))
+        assert.is_equal("", zlib.zlib_gzip_uncompress(GZ_EMPTY))
+        assert.is_equal(BODY, zlib.zlib_gzip_uncompress(GZ_NAMED))
+        assert.is_equal(BODY, zlib.zlib_gzip_uncompress(GZ_MULTI))
+    end)
+
+    it("should reject corrupt, truncated and oversized gzip data", function()
+        local out, err = zlib.zlib_gzip_uncompress(GZ_CORRUPT)
+        assert.is_nil(out)
+        assert.is_not_nil(err)
+        out, err = zlib.zlib_gzip_uncompress(GZ_PLAIN:sub(1, -5))
+        assert.is_nil(out)
+        assert.is_not_nil(err)
+        out, err = zlib.zlib_gzip_uncompress(GZ_PLAIN .. "junk")
+        assert.is_nil(out)
+        assert.is_not_nil(err)
+        out, err = zlib.zlib_gzip_uncompress(GZ_PLAIN, #BODY - 1)
+        assert.is_nil(out)
+        assert.is_not_nil(err)
+        assert.is_equal(BODY, zlib.zlib_gzip_uncompress(GZ_PLAIN, #BODY))
+    end)
+
+    it("should inflate a stream fed in tiny chunks", function()
+        local stream = assert(zlib.zlib_inflate_stream(zlib.WINDOW_BITS.GZIP))
+        local parts = {}
+        for i = 1, #GZ_MULTI do
+            parts[#parts + 1] = assert(stream:push(GZ_MULTI:sub(i, i)))
+        end
+        parts[#parts + 1] = assert(stream:finish())
+        assert.is_equal(BODY, table.concat(parts))
+    end)
+
+    it("should fail finish on a truncated stream", function()
+        local stream = assert(zlib.zlib_inflate_stream(zlib.WINDOW_BITS.GZIP))
+        assert(stream:push(GZ_PLAIN:sub(1, 20)))
+        local out, err = stream:finish()
+        assert.is_nil(out)
+        assert.is_not_nil(err)
+    end)
+
+    it("should auto-detect zlib and gzip headers in AUTO mode", function()
+        local stream = assert(zlib.zlib_inflate_stream())
+        assert.is_equal(BODY, assert(stream:push(Z_PLAIN)) .. assert(stream:finish()))
+        local out = zlib.zlib_gzip_uncompress(Z_PLAIN)
+        assert.is_nil(out)
+    end)
+
+    it("should inflate through a sink, chunk by chunk", function()
+        local sunk = {}
+        local sink = assert(zlib.zlib_inflate_sink(function(chunk)
+            if chunk then sunk[#sunk + 1] = chunk end
+            return 1
+        end))
+        for i = 1, #GZ_PLAIN, 3 do
+            assert.is_equal(1, sink(GZ_PLAIN:sub(i, i + 2)))
+        end
+        assert.is_equal(1, sink(nil))
+        assert.is_equal(BODY, table.concat(sunk))
+    end)
+
+    it("should propagate errors through the sink", function()
+        local sink = assert(zlib.zlib_inflate_sink(function() return 1 end))
+        local ret, err = sink(GZ_CORRUPT)
+        assert.is_nil(ret)
+        assert.is_not_nil(err)
+        local trunc = assert(zlib.zlib_inflate_sink(function() return 1 end))
+        assert.is_equal(1, trunc(GZ_PLAIN:sub(1, 20)))
+        ret, err = trunc(nil)
+        assert.is_nil(ret)
+        assert.is_not_nil(err)
+    end)
+
+    it("should keep the legacy one-shot zlib API working", function()
+        assert.is_equal(BODY, zlib.zlib_uncompress(zlib.zlib_compress(BODY), #BODY))
+    end)
+end)
