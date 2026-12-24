@@ -4351,6 +4351,8 @@ static int renderImageData(lua_State *L) {
         return 0;
     // rdata is held into img, which will be gone: make a copy
     lUInt8 * odata = (lUInt8 *)malloc(width*height*4);
+    if ( !odata )
+        return 0;
     memcpy(odata, rdata, width*height*4);
     lua_pushlightuserdata(L, (void*)odata);
     lua_pushinteger(L, width);
