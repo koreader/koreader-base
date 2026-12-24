@@ -246,14 +246,16 @@ end
 --- Suitable as the `sink` of an HTTP request expecting a gzip (or zlib)
 --- response body, so no whole-body buffering is needed.
 ---
---- With the default GZIP window bits, a body that does not start with
---- the gzip magic (`0x1f 0x8b`) is passed through unchanged instead of
---- failing: servers may ignore `Accept-Encoding: gzip` and reply in
---- plain text. Up to the first two bytes are buffered to make that
---- call (a chunk may hold only the first magic byte); the inflate
---- stream is created lazily once gzip data is confirmed, so no state
---- is held in pass-through mode. `max_size` also caps pass-through
---- output. Explicit non-GZIP window bits keep the strict behaviour.
+--- When `window_bits` is omitted (defaulting to GZIP), a body that
+--- does not start with the gzip magic (`0x1f 0x8b`) is passed through
+--- unchanged instead of failing: servers may ignore
+--- `Accept-Encoding: gzip` and reply in plain text. Up to the first
+--- two bytes are buffered to make that call (a chunk may hold only
+--- the first magic byte); the inflate stream is created lazily once
+--- gzip data is confirmed, so no state is held in pass-through mode.
+--- `max_size` also caps pass-through output. An explicit
+--- `window_bits` -- including GZIP -- keeps the strict behaviour and
+--- rejects non-gzip input.
 ---@param sink function downstream sink, called with decompressed chunks and finally nil
 ---@param window_bits integer|nil one of `zlib.WINDOW_BITS` (default GZIP)
 ---@param max_size integer|nil maximum total decompressed size
@@ -261,7 +263,9 @@ end
 ---@return string|nil err
 function zlib.zlib_inflate_sink(sink, window_bits, max_size)
     local effective = window_bits or zlib.WINDOW_BITS.GZIP
-    local sniff = effective == zlib.WINDOW_BITS.GZIP
+    -- Only the omitted-window_bits default gets pass-through sniffing;
+    -- an explicit GZIP (like any other explicit value) stays strict.
+    local sniff = window_bits == nil
     local stream
     if not sniff then
         local err

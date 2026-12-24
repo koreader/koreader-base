@@ -149,6 +149,28 @@ describe("zlib module", function()
         assert.is_not_nil(err)
     end)
 
+    it("should reject non-gzip input when GZIP is passed explicitly", function()
+        local sink = assert(zlib.zlib_inflate_sink(function() return 1 end, zlib.WINDOW_BITS.GZIP))
+        local ret, err = sink("plain text, not gzip")
+        assert.is_nil(ret)
+        assert.is_not_nil(err)
+        -- a lone byte is not passed through at finish either
+        local short = assert(zlib.zlib_inflate_sink(function() return 1 end, zlib.WINDOW_BITS.GZIP))
+        assert.is_equal(1, short("x"))
+        ret, err = short(nil)
+        assert.is_nil(ret)
+        assert.is_not_nil(err)
+        -- explicit GZIP still inflates real gzip data
+        local sunk = {}
+        local strict = assert(zlib.zlib_inflate_sink(function(chunk)
+            if chunk then sunk[#sunk + 1] = chunk end
+            return 1
+        end, zlib.WINDOW_BITS.GZIP))
+        assert.is_equal(1, strict(GZ_PLAIN))
+        assert.is_equal(1, strict(nil))
+        assert.is_equal(BODY, table.concat(sunk))
+    end)
+
     it("should not crash when a stream is dropped without close", function()
         local function dropped()
             local stream = assert(zlib.zlib_inflate_stream())
