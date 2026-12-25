@@ -1266,31 +1266,75 @@ BB_mt.__index.blitToRGB32 = BB_mt.__index.blitDefault
 
 -- BB8 to BB4: pack two pixels per byte
 function BB8_mt.__index:blitTo4(dest, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
-    if setter ~= dest.setPixel or self:getRotation() ~= 0 or dest:getRotation() ~= 0 then
+    if setter ~= dest.setPixel or self:getRotation() ~= 0 then
         return self:blitDefault(dest, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
     end
     if width <= 0 or height <= 0 then return end
     local inv = self:getInverse() ~= dest:getInverse() and 0xFF or 0
-    local head = band(dest_x, 1)
-    local pairs_n = rshift(width - head, 1)
-    local tail = band(width - head, 1) == 1
-    local sp = ffi.cast(uint8pt_rodata, self.data) + self.stride*offs_y + offs_x
-    local dp = ffi.cast(uint8pt, dest.data) + dest.stride*dest_y + rshift(dest_x, 1)
-    for _ = 1, height do
+    local rotation = dest:getRotation()
+    local sstride, dstride = tonumber(self.stride), tonumber(dest.stride)
+    local x, y, w, h = dest:getPhysicalRect(dest_x, dest_y, width, height)
+
+    -- Source pixel of the physical top left corner, and offsets to the ones on its right and below
+    local sp = ffi.cast(uint8pt_rodata, self.data) + sstride*offs_y + offs_x
+    local right, down
+    if rotation == 0 then
+        right, down = 1, sstride
+    elseif rotation == 1 then
+        sp = sp + sstride*(height - 1)
+        right, down = -sstride, 1
+    elseif rotation == 2 then
+        sp = sp + sstride*(height - 1) + width - 1
+        right, down = -1, -sstride
+    else
+        sp = sp + width - 1
+        right, down = sstride, -1
+    end
+
+    local dp = ffi.cast(uint8pt, dest.data) + dstride*y + rshift(x, 1)
+    -- Lone low nibbles on the left
+    if band(x, 1) == 1 then
         local s, d = sp, dp
-        if head == 1 then
+        for _ = 1, h do
             d[0] = bor(band(d[0], 0xF0), rshift(bxor(s[0], inv), 4))
-            s = s + 1
-            d = d + 1
+            s = s + down
+            d = d + dstride
         end
-        for i = 0, pairs_n - 1 do
-            d[i] = bxor(bor(band(s[2*i], 0xF0), rshift(s[2*i+1], 4)), inv)
+        sp = sp + right
+        dp = dp + 1
+        w = w - 1
+    end
+    local n = rshift(w, 1)
+    -- Lone high nibbles on the right
+    if band(w, 1) == 1 then
+        local s, d = sp + right*(w - 1), dp + n
+        for _ = 1, h do
+            d[0] = bor(band(d[0], 0x0F), band(bxor(s[0], inv), 0xF0))
+            s = s + down
+            d = d + dstride
         end
-        if tail then
-            d[pairs_n] = bor(band(d[pairs_n], 0x0F), band(bxor(s[2*pairs_n], inv), 0xF0))
+    end
+    -- Whole bytes, always walking along the scanlines of the source, as it's kinder to the cache
+    if band(rotation, 1) == 0 then
+        local right2 = 2*right
+        for _ = 1, h do
+            local s = sp
+            for i = 0, n - 1 do
+                dp[i] = bxor(bor(band(s[0], 0xF0), rshift(s[right], 4)), inv)
+                s = s + right2
+            end
+            sp = sp + down
+            dp = dp + dstride
         end
-        sp = sp + self.stride
-        dp = dp + dest.stride
+    else
+        for i = 0, n - 1 do
+            local s, d = sp + 2*right*i, dp + i
+            for _ = 1, h do
+                d[0] = bxor(bor(band(s[0], 0xF0), rshift(s[right], 4)), inv)
+                s = s + down
+                d = d + dstride
+            end
+        end
     end
 end
 
