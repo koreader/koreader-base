@@ -1264,6 +1264,36 @@ BB_mt.__index.blitToRGB16 = BB_mt.__index.blitDefault
 BB_mt.__index.blitToRGB24 = BB_mt.__index.blitDefault
 BB_mt.__index.blitToRGB32 = BB_mt.__index.blitDefault
 
+-- BB8 to BB4: pack two pixels per byte
+function BB8_mt.__index:blitTo4(dest, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
+    if setter ~= dest.setPixel or self:getRotation() ~= 0 or dest:getRotation() ~= 0 then
+        return self:blitDefault(dest, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
+    end
+    if width <= 0 or height <= 0 then return end
+    local inv = self:getInverse() ~= dest:getInverse() and 0xFF or 0
+    local head = band(dest_x, 1)
+    local pairs_n = rshift(width - head, 1)
+    local tail = band(width - head, 1) == 1
+    local sp = ffi.cast(uint8pt_rodata, self.data) + self.stride*offs_y + offs_x
+    local dp = ffi.cast(uint8pt, dest.data) + dest.stride*dest_y + rshift(dest_x, 1)
+    for _ = 1, height do
+        local s, d = sp, dp
+        if head == 1 then
+            d[0] = bor(band(d[0], 0xF0), rshift(bxor(s[0], inv), 4))
+            s = s + 1
+            d = d + 1
+        end
+        for i = 0, pairs_n - 1 do
+            d[i] = bxor(bor(band(s[2*i], 0xF0), rshift(s[2*i+1], 4)), inv)
+        end
+        if tail then
+            d[pairs_n] = bor(band(d[pairs_n], 0x0F), band(bxor(s[2*pairs_n], inv), 0xF0))
+        end
+        sp = sp + self.stride
+        dp = dp + dest.stride
+    end
+end
+
 -- Same to same fast blitting
 function BB8_mt.__index:blitTo8(dest, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
     -- We can only do fast copy for simple blitting with no processing (setPixel, no rota, no invert)
@@ -2038,17 +2068,36 @@ function BB_mt.__index:paintRect(x, y, w, h, value, setter)
     end
 end
 
--- BB4 version, identical if not for the lack of fast filling, because nibbles aren't addressable...
--- Also, no cbb branch, as cbb doesn't handle 4bpp targets at all.
+-- BB4 version: whole bytes are filled at once, lone nibbles at the edges are masked in.
+-- No cbb branch, as cbb doesn't handle 4bpp targets at all.
 function BB4_mt.__index:paintRect(x, y, w, h, value, setter)
     setter = setter or self.setPixel
     value = value or Color8(0)
     x, y, w, h = self:getBoundedRect(x, y, w, h)
     if w <= 0 or h <= 0 then return end
-    for tmp_y = y, y+h-1 do
-        for tmp_x = x, x+w-1 do
-            setter(self, tmp_x, tmp_y, value)
+    if setter ~= self.setPixel then
+        for tmp_y = y, y+h-1 do
+            for tmp_x = x, x+w-1 do
+                setter(self, tmp_x, tmp_y, value)
+            end
         end
+        return
+    end
+    x, y, w, h = self:getPhysicalRect(x, y, w, h)
+    if self:getInverse() == 1 then value = value:invert() end
+    local lo = value:getColor4L().a
+    local hi = value:getColor4U().a
+    local both = bor(hi, lo)
+    local first = rshift(x + 1, 1)     -- first byte fully covered
+    local last = rshift(x + w, 1)      -- one past the last byte fully covered
+    local head = band(x, 1) == 1       -- lone low nibble on the left
+    local tail = band(x + w, 1) == 1   -- lone high nibble on the right
+    local p = ffi.cast(uint8pt, self.data) + self.stride*y
+    for _ = 1, h do
+        if head then p[first-1] = bor(band(p[first-1], 0xF0), lo) end
+        if last > first then ffi.fill(p + first, last - first, both) end
+        if tail then p[last] = bor(band(p[last], 0x0F), hi) end
+        p = p + self.stride
     end
 end
 
