@@ -32,12 +32,7 @@ function zlib.zlib_uncompress(zdata, datalen)
 end
 
 -- Streaming decompression -------------------------------------------------
---
--- `uncompress` above only handles whole zlib-format buffers of a known
--- output size. The helpers below are built on the streaming inflate API
--- instead, so callers can feed compressed data as it arrives (e.g. from
--- an HTTP response body) and get decompressed chunks back right away,
--- without buffering the whole payload or guessing its size up front.
+-- Feed compressed chunks through inflate as they arrive.
 
 local Z_NO_FLUSH = 0
 local Z_OK = 0
@@ -46,11 +41,8 @@ local Z_BUF_ERROR = -5
 
 local OUT_CHUNK = 16 * 1024
 
---- Window bits selectors for the streaming inflate helpers, mirroring
---- the `windowBits` argument of zlib's `inflateInit2`.
---- `AUTO` accepts both the zlib and the gzip header; `GZIP` accepts
---- only gzip (RFC 1952), whose trailer CRC-32 and ISIZE are then
---- verified by zlib itself.
+--- `windowBits` values for `inflateInit2`. `GZIP` accepts only gzip;
+--- `AUTO` accepts zlib or gzip.
 zlib.WINDOW_BITS = {
     ZLIB = 15, -- MAX_WBITS
     GZIP = 31, -- MAX_WBITS + 16
@@ -68,10 +60,8 @@ local function streamErr(strm, res)
     return "zlib inflate failed (" .. tostring(res) .. ")"
 end
 
---- Create a streaming inflate object.
---- Call `push` with each compressed chunk as it becomes available,
---- then `finish` at end of input. Always finish or close the stream
---- to release the zlib state.
+--- Create a streaming inflate stream. Feed chunks with `push`, then
+--- call `finish` at end of input, or `close` to release the stream.
 ---@param window_bits integer|nil one of `zlib.WINDOW_BITS` (default AUTO)
 ---@param max_size integer|nil maximum total decompressed size; push/finish fail past it
 ---@return table|nil stream
@@ -111,8 +101,7 @@ end
 -- Returns true, or nil, err.
 local function inflate_in(self, src_ptr, src_len, out)
     local strm = self.strm[0]
-    -- The generated header drops zlib's `z_const`, so next_in is a
-    -- plain Bytef*; inflate never writes to the input.
+    -- `next_in` is a plain Bytef* in the generated header.
     strm.next_in = ffi.cast("Bytef *", src_ptr)
     strm.avail_in = src_len
     while true do
@@ -160,9 +149,8 @@ local function inflate_in(self, src_ptr, src_len, out)
     return true
 end
 
---- Decompress one chunk of compressed input.
---- Returns the decompressed bytes (possibly empty, when the chunk only
---- filled internal buffers), or nil, err on corrupt input.
+--- Decompress one chunk. Returns the decompressed bytes (possibly
+--- empty), or nil, err.
 ---@param chunk string compressed bytes
 ---@return string|nil decompressed bytes
 ---@return string|nil err
@@ -196,9 +184,8 @@ function InflateStream:push(chunk)
     return tostring(out)
 end
 
---- Finish the stream: drain any pending output and verify that the
---- compressed stream actually ended (a truncated stream is an error).
---- Closes the stream.
+--- Finish and close the stream. Returns the remaining decompressed
+--- bytes, or nil, err if the input is truncated or corrupt.
 ---@return string|nil remaining decompressed bytes
 ---@return string|nil err
 function InflateStream:finish()
@@ -239,23 +226,12 @@ function zlib.zlib_gzip_uncompress(data, max_datalen)
     return body .. tail
 end
 
---- Wrap a sink (e.g. an ltn12 sink, as used by socket.http) so that
---- compressed chunks fed to it are inflated on the fly and the
---- decompressed bytes are forwarded to the wrapped sink. Feeding nil
---- finishes the stream: it fails if the input was truncated or corrupt.
---- Suitable as the `sink` of an HTTP request expecting a gzip (or zlib)
---- response body, so no whole-body buffering is needed.
----
---- When `window_bits` is omitted (defaulting to GZIP), a body that
---- does not start with the gzip magic (`0x1f 0x8b`) is passed through
---- unchanged instead of failing: servers may ignore
---- `Accept-Encoding: gzip` and reply in plain text. Up to the first
---- two bytes are buffered to make that call (a chunk may hold only
---- the first magic byte); the inflate stream is created lazily once
---- gzip data is confirmed, so no state is held in pass-through mode.
---- `max_size` also caps pass-through output. An explicit
---- `window_bits` -- including GZIP -- keeps the strict behaviour and
---- rejects non-gzip input.
+--- Wrap `sink` to inflate compressed chunks and forward the
+--- decompressed bytes to it. Feed nil to finish.
+--- If `window_bits` is omitted, input not starting with the gzip
+--- magic (`0x1f 0x8b`) is forwarded unchanged. An explicit
+--- `window_bits` (including GZIP) inflates only matching input.
+--- `max_size` caps the total output, including pass-through bytes.
 ---@param sink function downstream sink, called with decompressed chunks and finally nil
 ---@param window_bits integer|nil one of `zlib.WINDOW_BITS` (default GZIP)
 ---@param max_size integer|nil maximum total decompressed size
@@ -263,8 +239,7 @@ end
 ---@return string|nil err
 function zlib.zlib_inflate_sink(sink, window_bits, max_size)
     local effective = window_bits or zlib.WINDOW_BITS.GZIP
-    -- Only the omitted-window_bits default gets pass-through sniffing;
-    -- an explicit GZIP (like any other explicit value) stays strict.
+    -- Pass-through sniffing only when window_bits is omitted.
     local sniff = window_bits == nil
     local stream
     if not sniff then
