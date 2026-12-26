@@ -4339,8 +4339,8 @@ static int renderImageData(lua_State *L) {
         int w = (int) lua_tointeger(L, 3);
         int h = (int) lua_tointeger(L, 4);
         // Keep aspect ratio
-        float scale_w = w / img->GetWidth();
-        float scale_h = h / img->GetHeight();
+        float scale_w = (float)w / img->GetWidth();
+        float scale_h = (float)h / img->GetHeight();
         scale = scale_w < scale_h ? scale_w : scale_h;
     }
     int width = img->GetWidth() * scale;
@@ -4351,6 +4351,8 @@ static int renderImageData(lua_State *L) {
         return 0;
     // rdata is held into img, which will be gone: make a copy
     lUInt8 * odata = (lUInt8 *)malloc(width*height*4);
+    if ( !odata )
+        return 0;
     memcpy(odata, rdata, width*height*4);
     lua_pushlightuserdata(L, (void*)odata);
     lua_pushinteger(L, width);
