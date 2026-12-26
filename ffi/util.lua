@@ -322,6 +322,13 @@ function util.removeRunAfterForkParentFunc(id)
     _run_after_fork_parent_funcs[id] = nil
 end
 
+local function closePipes(a, b, c, d)
+    if a then C.close(a) end
+    if b then C.close(b) end
+    if c then C.close(c) end
+    if d then C.close(d) end
+end
+
 --- Run lua code (func) in a forked subprocess
 --
 -- With with_pipe=true, sets up a pipe for communication
@@ -338,13 +345,6 @@ end
 --                       It is safe to do so, though, it'll just immediately return success,
 --                       as waitpid will return -1 w/ an ECHILD errno.
 -- NOTE: Assumes the target platform is POSIX compliant.
-local function closePipes(a, b, c, d)
-    if a then C.close(a) end
-    if b then C.close(b) end
-    if c then C.close(c) end
-    if d then C.close(d) end
-end
-
 function util.runInSubProcess(func, with_pipe, double_fork)
     local parent_read_fd, parent_write_fd
     local child_read_fd, child_write_fd
