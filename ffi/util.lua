@@ -322,6 +322,13 @@ function util.removeRunAfterForkParentFunc(id)
     _run_after_fork_parent_funcs[id] = nil
 end
 
+local function closePipes(a, b, c, d)
+    if a then C.close(a) end
+    if b then C.close(b) end
+    if c then C.close(c) end
+    if d then C.close(d) end
+end
+
 --- Run lua code (func) in a forked subprocess
 --
 -- With with_pipe=true, sets up a pipe for communication
@@ -349,7 +356,9 @@ function util.runInSubProcess(func, with_pipe, double_fork)
         parent_read_fd, child_write_fd = pipe[0], pipe[1]
         if with_pipe == 'bidi' then
             if C.pipe(pipe) ~= 0 then -- failed creating pipe !
-                return false, "failed creating pipe: "..posix.strerror()
+                local err = posix.strerror()
+                closePipes(parent_read_fd, child_write_fd)
+                return false, "failed creating pipe: "..err
             end
             parent_write_fd, child_read_fd = pipe[1], pipe[0]
         end
@@ -426,7 +435,9 @@ function util.runInSubProcess(func, with_pipe, double_fork)
     end
     -- parent/main process
     if pid < 0 then -- on failure, fork() returns -1
-        return false, "fork failed: "..posix.strerror()
+        local err = posix.strerror()
+        closePipes(parent_read_fd, child_write_fd, parent_write_fd, child_read_fd)
+        return false, "fork failed: "..err
     end
     -- If we double-fork, reap the outer fork now, since its only purpose is fork -> _exit
     if double_fork then
@@ -434,7 +445,9 @@ function util.runInSubProcess(func, with_pipe, double_fork)
         local ret = C.waitpid(pid, status, 0)
         -- Returns pid on success, -1 on failure
         if ret < 0 then
-            return false, "double fork failed: "..posix.strerror()
+            local err = posix.strerror()
+            closePipes(parent_read_fd, child_write_fd, parent_write_fd, child_read_fd)
+            return false, "double fork failed: "..err
         end
     end
     -- close our duplicate child fds
