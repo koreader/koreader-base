@@ -25,7 +25,6 @@ describe("DjVu module", function()
     local filename
 
     setup(function()
-        require("ffi/blitbuffer")
         djvu = require("libs/libkoreader-djvu")
     end)
 
