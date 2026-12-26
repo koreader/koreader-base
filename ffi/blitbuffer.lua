@@ -726,6 +726,8 @@ end
 if os.getenv("IS_ANDROID") then
     BB_mt.__index.canUseCbbTogether = BB.getUseCBB
     BB_mt.__index.canUseCbb = BB.getUseCBB
+    -- Returns only whether to use C: inv is then nil, so the color isn't inverted, as the flag is ignored.
+    BB_mt.__index.canUseCbbColor = BB.getUseCBB
 else
     -- Determine if a pair of buffers can use CBB in relation to each other, or whether CBB is used at all.
     -- Used to skip unsupported modes such as unrelated inverses.
@@ -738,6 +740,15 @@ else
     function BB_mt.__index:canUseCbb()
         return use_cblitbuffer and self:getInverse() == 0
     end
+
+    -- On a flagged BBRGB24, C given the inverted color writes what the Lua setters would (both work per channel).
+    -- Returns whether to use C, and whether to invert the color for it.
+    function BB_mt.__index:canUseCbbColor()
+        if self:getInverse() == 0 then
+            return use_cblitbuffer, false
+        end
+        return use_cblitbuffer and self:getType() == TYPE_BBRGB24, true
+    end
 end
 
 -- Exactly one of the pair is inverted (SW nightmode): a C copy then a C invert matches the Lua fallback.
@@ -746,40 +757,11 @@ function BB_mt.__index:canUseCbbInverted(other)
         return false
     end
     local bbtype = self:getType()
-    return bbtype == other:getType() and (bbtype == TYPE_BB8 or bbtype == TYPE_BBRGB24 or bbtype == TYPE_BBRGB32)
-end
-
--- Like BB_invert_rect, but also correct on padded rows and viewports, where a full-width rect isn't one contiguous block.
-function BB_mt.__index:invertRectCbb(x, y, w, h)
-    local px, py, pw, ph = self:getPhysicalRect(x, y, w, h)
-    local bpp = self:getBytesPerPixel()
-    local packed = self.pixel_stride == self.w and self.stride == self.w * bpp
-    if px == 0 and pw == self.w and not packed then
-        if pw > 1 then
-            -- Two narrower rects, so BB_invert_rect goes row by row instead of in one run.
-            local rotation = self:getRotation()
-            self:setRotation(0)
-            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self), 0, py, pw - 1, ph)
-            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self), pw - 1, py, 1, ph)
-            self:setRotation(rotation)
-        elseif self:getType() == TYPE_BBRGB32 then
-            for j = py, py + ph - 1 do
-                local p = ffi.cast(uint32pt, ffi.cast(uint8pt, self.data) + self.stride * j)
-                p[0] = bxor(p[0], 0x00FFFFFF)
-            end
-        else
-            -- Don't touch BB8A alpha.
-            local nbytes = self:getType() == TYPE_BB8A and 1 or bpp
-            for j = py, py + ph - 1 do
-                local p = ffi.cast(uint8pt, self.data) + self.stride * j
-                for i = 0, nbytes - 1 do
-                    p[i] = bxor(p[i], 0xFF)
-                end
-            end
-        end
-    else
-        cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self), x, y, w, h)
+    -- BBRGB24 also takes BBRGB32 and BB8, inverted while copied (BB_invert_blit_from)
+    if bbtype == TYPE_BBRGB24 and (other:getType() == TYPE_BBRGB32 or other:getType() == TYPE_BB8) then
+        return true
     end
+    return bbtype == other:getType() and (bbtype == TYPE_BB8 or bbtype == TYPE_BBRGB24 or bbtype == TYPE_BBRGB32)
 end
 
 -- Bits per pixel
@@ -1580,10 +1562,17 @@ function BB_mt.__index:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, h
             ffi.cast(P_BlitBuffer, self),
             dest_x, dest_y, offs_x, offs_y, width, height)
     elseif setter == self.setPixel and self:canUseCbbInverted(source) then
-        cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
-            ffi.cast(P_BlitBuffer, self),
-            dest_x, dest_y, offs_x, offs_y, width, height)
-        self:invertRectCbb(dest_x, dest_y, width, height)
+        if self:getType() == TYPE_BBRGB24 then
+            cblitbuffer.BB_invert_blit_from(ffi.cast(P_BlitBuffer, self),
+                ffi.cast(P_BlitBuffer_ROData, source),
+                dest_x, dest_y, offs_x, offs_y, width, height)
+        else
+            cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
+                ffi.cast(P_BlitBuffer, self),
+                dest_x, dest_y, offs_x, offs_y, width, height)
+            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
+                dest_x, dest_y, width, height)
+        end
     else
         source[self.blitfunc](source, self, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
     end
@@ -1682,7 +1671,6 @@ end
 function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height)
     local dtype, stype = self:getType(), source:getType()
     local same_type = dtype == stype
-    -- BB_invert_blit_from aborts on mismatched types, so copy then invert instead.
     -- Leave BB4 to Lua, as BB_blit_to doesn't support it.
     if self:canUseCbbTogether(source)
             and (same_type or (dtype ~= TYPE_BB4 and stype ~= TYPE_BB4)) then
@@ -1690,7 +1678,9 @@ function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, wi
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
-        if same_type then
+        -- BB_invert_blit_from takes the same type, and BBRGB32 or BB8 into BBRGB24.
+        -- It aborts on other mismatched types, so those copy then invert instead.
+        if same_type or (dtype == TYPE_BBRGB24 and (stype == TYPE_BBRGB32 or stype == TYPE_BB8)) then
             cblitbuffer.BB_invert_blit_from(ffi.cast(P_BlitBuffer, self),
                 ffi.cast(P_BlitBuffer_ROData, source),
                 dest_x, dest_y, offs_x, offs_y, width, height)
@@ -1699,8 +1689,19 @@ function BB_mt.__index:invertblitFrom(source, dest_x, dest_y, offs_x, offs_y, wi
             cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
                 ffi.cast(P_BlitBuffer, self),
                 dest_x, dest_y, offs_x, offs_y, width, height)
-            self:invertRectCbb(dest_x, dest_y, width, height)
+            cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
+                dest_x, dest_y, width, height)
         end
+    elseif self:canUseCbbInverted(source) then
+        -- Exactly one buffer is flagged (SW nightmode, e.g., Invert Document): the flag and this blit
+        -- each invert, so the stored pixels are copied as they are.
+        width, height = width or source:getWidth(), height or source:getHeight()
+        width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
+        height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
+        if width <= 0 or height <= 0 then return end
+        cblitbuffer.BB_blit_to(ffi.cast(P_BlitBuffer_ROData, source),
+            ffi.cast(P_BlitBuffer, self),
+            dest_x, dest_y, offs_x, offs_y, width, height)
     else
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelInverted)
     end
@@ -1710,14 +1711,19 @@ end
 function BB_mt.__index:colorblitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, color)
     -- we need color with alpha later:
     local c = color:getColor8A()
-    if self:canUseCbbTogether(source) then
+    local cbb, inv = self:canUseCbbColor()
+    -- The C blitter reads a flagged mask as stored, so that keeps the old rule
+    if source:getInverse() == 1 then
+        cbb, inv = self:canUseCbbTogether(source), false
+    end
+    if cbb then
         width, height = width or source:getWidth(), height or source:getHeight()
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
         cblitbuffer.BB_color_blit_from(ffi.cast(P_BlitBuffer, self),
             ffi.cast(P_BlitBuffer_ROData, source),
-            dest_x, dest_y, offs_x, offs_y, width, height, c)
+            dest_x, dest_y, offs_x, offs_y, width, height, inv and c:invert() or c)
     else
         if self:getInverse() == 1 then c = c:invert() end
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelColorize, c)
@@ -1727,14 +1733,19 @@ end
 function BB_mt.__index:colorblitFromRGB32(source, dest_x, dest_y, offs_x, offs_y, width, height, color)
     -- Enforce type coercion for safety (plus, we might need a copy for inversion anyway)
     local c = color:getColorRGB32()
-    if self:canUseCbbTogether(source) then
+    local cbb, inv = self:canUseCbbColor()
+    -- The C blitter reads a flagged mask as stored, so that keeps the old rule
+    if source:getInverse() == 1 then
+        cbb, inv = self:canUseCbbTogether(source), false
+    end
+    if cbb then
         width, height = width or source:getWidth(), height or source:getHeight()
         width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
         height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
         if width <= 0 or height <= 0 then return end
         cblitbuffer.BB_color_blit_from_RGB32(ffi.cast(P_BlitBuffer, self),
             ffi.cast(P_BlitBuffer_ROData, source),
-            dest_x, dest_y, offs_x, offs_y, width, height, c)
+            dest_x, dest_y, offs_x, offs_y, width, height, inv and c:invert() or c)
     else
         if self:getInverse() == 1 then c = c:invert() end
         self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelColorizeRGB32, c)
@@ -1872,7 +1883,8 @@ invert a rectangle within the buffer
 function BB_mt.__index:invertRect(x, y, w, h)
     x, y, w, h = self:getBoundedRect(x, y, w, h)
     if w <= 0 or h <= 0 then return end
-    if self:canUseCbb() then
+    -- Inverting gives the same bytes whichever way the buffer is flagged
+    if use_cblitbuffer then
         cblitbuffer.BB_invert_rect(ffi.cast(P_BlitBuffer, self),
             x, y, w, h)
     else
@@ -2011,9 +2023,12 @@ function BB_mt.__index:paintRect(x, y, w, h, value, setter)
     value = value or Color8(0)
     x, y, w, h = self:getBoundedRect(x, y, w, h)
     if w <= 0 or h <= 0 then return end
-    if self:canUseCbb() and setter == self.setPixel then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb and setter == self.setPixel then
+        local v = value:getColor8()
+        if inv then v = v:invert() end
         cblitbuffer.BB_fill_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, value:getColor8().a)
+            x, y, w, h, v.a)
     else
         -- We can only do fast filling when there's no complex processing involved (i.e., simple setPixel only)
         if setter == self.setPixel then
@@ -2154,9 +2169,10 @@ function BB_mt.__index:paintRectRGB32(x, y, w, h, color, setter)
     if w <= 0 or h <= 0 then return end
     -- Type coercion for safety
     local c = color and color:getColorRGB32() or ColorRGB32(0x80, 0x80, 0x80, 0xFF)
-    if self:canUseCbb() and setter == self.setPixel then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb and setter == self.setPixel then
         cblitbuffer.BB_fill_rect_RGB32(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, c)
+            x, y, w, h, inv and c:invert() or c)
     else
         -- We can only do fast filling when there's no complex processing involved (i.e., simple setPixel only)
         local bbtype = self:getType()
@@ -2679,11 +2695,12 @@ NOTE: Used to be called dimRect because it effectively makes black text dimmer.
 --]]
 function BB_mt.__index:lightenRect(x, y, w, h, by)
     local color = Color8A(0xFF, 0xFF*(by or 0.5))
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, color)
+            x, y, w, h, inv and color:invert() or color)
     else
         self:paintRect(x, y, w, h, color, self.setPixelBlend)
     end
@@ -2701,11 +2718,12 @@ Darken color values in a rectangular area
 --]]
 function BB_mt.__index:darkenRect(x, y, w, h, by)
     local color = Color8A(0, 0xFF*(by or 0.5))
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, color)
+            x, y, w, h, inv and color:invert() or color)
     else
         self:paintRect(x, y, w, h, color, self.setPixelBlend)
     end
@@ -2725,11 +2743,12 @@ Mainly used to emulate a highlighter pen over a text buffer.
 function BB_mt.__index:multiplyRectRGB(x, y, w, h, color)
     -- Type coercion for safety
     local c = color and color:getColorRGB24() or ColorRGB24(0x80, 0x80, 0x80)
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_RGB_multiply_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, c)
+            x, y, w, h, inv and c:invert() or c)
     else
         self:paintRect(x, y, w, h, c, self.setPixelMultiply)
     end
@@ -2748,11 +2767,12 @@ Blend color values in a rectangular area
 function BB_mt.__index:blendRectRGB32(x, y, w, h, color)
     -- Type coercion for safety
     local c = color and color:getColorRGB32() or ColorRGB32(0x80, 0x80, 0x80, 0xFF)
-    if self:canUseCbb() then
+    local cbb, inv = self:canUseCbbColor()
+    if cbb then
         x, y, w, h = self:getBoundedRect(x, y, w, h)
         if w <= 0 or h <= 0 then return end
         cblitbuffer.BB_blend_RGB32_over_rect(ffi.cast(P_BlitBuffer, self),
-            x, y, w, h, c)
+            x, y, w, h, inv and c:invert() or c)
     else
         self:paintRect(x, y, w, h, c, self.setPixelBlend)
     end
