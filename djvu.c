@@ -448,6 +448,15 @@ static int getPageInfo(lua_State *L) {
 	return 5;
 }
 
+/** Create a Lua table for a DjVu text zone, pre-allocated to the correct amount of elements and its own box
+ *
+ * The zone may be empty: it's `miniexp_nil` on pages without a text layer.
+ */
+static void createZoneTable(lua_State *L, miniexp_t zone) {
+	int count = miniexp_length(zone) - SI_ZONE_DATA;
+	lua_createtable(L, MAX(count, 0), 4);
+}
+
 /** Fill Lua table with DjVu text annotations
  *
  * This simply maps the S-expression structure of `anno` into a Lua table, @see
@@ -490,7 +499,7 @@ void lua_settable_djvu_anno(lua_State *L, miniexp_t anno, int yheight) {
 			lua_setkeyval(L, string, zname, txt);
 		} else {
 			// New line or word!
-			lua_createtable(L, miniexp_length(data) - SI_ZONE_DATA, 4); // line/word = {}; pre-allocated to the correct amount of elements and its own box
+			createZoneTable(L, data); // line/word = {}
 			lua_settable_djvu_anno(L, data, yheight);
 			// We're done with it, insert it in the page/line array
 			lua_rawseti(L, -2, tindex);
@@ -524,7 +533,7 @@ static int getPageText(lua_State *L) {
 		handle(L, doc->context, True);
 	}
 
-	lua_createtable(L, miniexp_length(sexp) - SI_ZONE_DATA, 4); // page = {}; pre-allocated to the correct amount of lines and its page box
+	createZoneTable(L, sexp); // page = {}
 	lua_settable_djvu_anno(L, sexp, info.height);
 	return 1;
 }
