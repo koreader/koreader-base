@@ -80,7 +80,6 @@ function zlib.zlib_inflate_stream(window_bits, max_size)
         outbuf = ffi.new("uint8_t[?]", OUT_CHUNK),
         max_size = max_size,
         total_out = 0,
-        pending = "",
         ended = false,
         closed = false,
         dead = false,
@@ -138,14 +137,6 @@ local function inflate_in(self, src_ptr, src_len, out)
             break -- input consumed, output drained
         end
     end
-    -- Whatever inflate could not consume yet (e.g. a split gzip header)
-    -- is retained and prepended to the next chunk: `next_in` points
-    -- into the caller's string, which may not outlive this call.
-    if strm.avail_in > 0 then
-        self.pending = ffi.string(strm.next_in, tonumber(strm.avail_in))
-    else
-        self.pending = ""
-    end
     return true
 end
 
@@ -172,9 +163,8 @@ function InflateStream:push(chunk)
         self.ended = false
     end
     local out = strbuf.new()
-    local data = self.pending .. chunk
-    if #data > 0 then
-        local ok, err = inflate_in(self, ffi.cast("const Bytef*", data), #data, out)
+    if #chunk > 0 then
+        local ok, err = inflate_in(self, ffi.cast("const Bytef*", chunk), #chunk, out)
         if not ok then
             self.dead = true
             self:close()
@@ -196,7 +186,7 @@ function InflateStream:finish()
     if not self.ended then
         -- No new input: inflate can only confirm STREAM_END if the
         -- final bytes were already consumed by push.
-        local ok, err = inflate_in(self, ffi.cast("const Bytef*", self.pending), #self.pending, out)
+        local ok, err = inflate_in(self, ffi.cast("const Bytef*", ""), 0, out)
         if not ok then
             self.dead = true
             self:close()
