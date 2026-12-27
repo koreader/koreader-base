@@ -51,6 +51,34 @@ describe("zlib module", function()
         assert.is_equal(BODY, table.concat(parts))
     end)
 
+    it("should inflate output larger than one output buffer", function()
+        -- exact multiples of the 16 KiB output chunk, and well past it
+        for _, size in ipairs({ 16 * 1024, 32 * 1024, 100 * 1024 }) do
+            local plain = string.rep("0123456789abcdef", math.ceil(size / 16)):sub(1, size)
+            assert.is_equal(size, #plain)
+            local compressed = zlib.zlib_compress(plain)
+            local stream = assert(zlib.zlib_inflate_stream(zlib.WINDOW_BITS.ZLIB))
+            local parts = {}
+            for i = 1, #compressed, 1024 do
+                parts[#parts + 1] = assert(stream:push(compressed:sub(i, i + 1023)))
+            end
+            parts[#parts + 1] = assert(stream:finish())
+            assert.is_equal(plain, table.concat(parts))
+        end
+    end)
+
+    it("should enforce max_size across output buffers", function()
+        local size = 32 * 1024
+        local plain = string.rep("0123456789abcdef", size / 16)
+        local compressed = zlib.zlib_compress(plain)
+        local stream = assert(zlib.zlib_inflate_stream(zlib.WINDOW_BITS.ZLIB, size - 1))
+        local out, err = stream:push(compressed)
+        assert.is_nil(out)
+        assert.is_not_nil(err)
+        local capped = assert(zlib.zlib_inflate_stream(zlib.WINDOW_BITS.ZLIB, size))
+        assert.is_equal(plain, assert(capped:push(compressed)) .. assert(capped:finish()))
+    end)
+
     it("should fail finish on a truncated stream", function()
         local stream = assert(zlib.zlib_inflate_stream(zlib.WINDOW_BITS.GZIP))
         assert(stream:push(GZ_PLAIN:sub(1, 20)))
@@ -93,6 +121,29 @@ describe("zlib module", function()
 
     it("should keep the legacy one-shot zlib API working", function()
         assert.is_equal(BODY, zlib.zlib_uncompress(zlib.zlib_compress(BODY), #BODY))
+    end)
+
+    it("should forward an ltn12 source error to the wrapped sink", function()
+        local seen = {}
+        local sink = assert(zlib.zlib_inflate_sink(function(chunk, err)
+            seen[#seen + 1] = { chunk, err }
+            return 1
+        end))
+        assert.is_equal(1, sink(GZ_PLAIN:sub(1, 20)))
+        local ret, err = sink(nil, "source boom")
+        assert.is_nil(ret)
+        assert.is_equal("source boom", err)
+        assert.is_nil(seen[#seen][1])
+        assert.is_equal("source boom", seen[#seen][2])
+        -- also in pass-through mode, and the stream is finished afterwards
+        local plain_sink = assert(zlib.zlib_inflate_sink(function() return 1 end))
+        assert.is_equal(1, plain_sink("hello"))
+        ret, err = plain_sink(nil, "source boom")
+        assert.is_nil(ret)
+        assert.is_equal("source boom", err)
+        ret, err = plain_sink("more")
+        assert.is_nil(ret)
+        assert.is_not_nil(err)
     end)
 
     it("should pass plain (non-gzip) bodies through the sink unchanged", function()

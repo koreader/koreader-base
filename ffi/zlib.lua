@@ -82,7 +82,6 @@ function zlib.zlib_inflate_stream(window_bits, max_size)
         total_out = 0,
         ended = false,
         closed = false,
-        dead = false,
     }, InflateStream)
 end
 
@@ -146,7 +145,7 @@ end
 ---@return string|nil decompressed bytes
 ---@return string|nil err
 function InflateStream:push(chunk)
-    if self.closed or self.dead then
+    if self.closed then
         return nil, "zlib inflate stream is closed"
     end
     if self.ended then
@@ -156,7 +155,6 @@ function InflateStream:push(chunk)
         -- Garbage after a zlib/raw stream errors out in inflate instead.
         local res = libz.inflateReset(self.strm)
         if res ~= Z_OK then
-            self.dead = true
             self:close()
             return nil, streamErr(self.strm[0], res)
         end
@@ -166,7 +164,6 @@ function InflateStream:push(chunk)
     if #chunk > 0 then
         local ok, err = inflate_in(self, ffi.cast("const Bytef*", chunk), #chunk, out)
         if not ok then
-            self.dead = true
             self:close()
             return nil, err
         end
@@ -174,30 +171,20 @@ function InflateStream:push(chunk)
     return tostring(out)
 end
 
---- Finish and close the stream. Returns the remaining decompressed
---- bytes, or nil, err if the input is truncated or corrupt.
----@return string|nil remaining decompressed bytes
+--- Finish and close the stream. `push` has already returned all
+--- decompressed bytes, so this returns "" on success, or nil, err
+--- if the input is truncated.
+---@return string|nil "" on success
 ---@return string|nil err
 function InflateStream:finish()
-    if self.closed or self.dead then
+    if self.closed then
         return nil, "zlib inflate stream is closed"
-    end
-    local out = strbuf.new()
-    if not self.ended then
-        -- No new input: inflate can only confirm STREAM_END if the
-        -- final bytes were already consumed by push.
-        local ok, err = inflate_in(self, ffi.cast("const Bytef*", ""), 0, out)
-        if not ok then
-            self.dead = true
-            self:close()
-            return nil, err
-        end
     end
     self:close()
     if not self.ended then
         return nil, "truncated compressed stream"
     end
-    return tostring(out)
+    return ""
 end
 
 --- One-shot gzip decompression.
@@ -212,8 +199,7 @@ function zlib.zlib_gzip_uncompress(data, max_datalen)
     if not body then return nil, perr end
     local tail, ferr = stream:finish()
     if not tail then return nil, ferr end
-    if tail == "" then return body end
-    return body .. tail
+    return body
 end
 
 --- Wrap `sink` to inflate compressed chunks and forward the
@@ -266,7 +252,7 @@ function zlib.zlib_inflate_sink(sink, window_bits, max_size)
         return 1
     end
 
-    return function(chunk)
+    return function(chunk, err)
         if finished then
             return nil, "zlib inflate sink is already finished"
         end
@@ -281,9 +267,9 @@ function zlib.zlib_inflate_sink(sink, window_bits, max_size)
             pending = pending .. chunk
             if #pending < 2 then return 1 end
             if pending:sub(1, 2) == "\x1f\x8b" then
-                local err
-                stream, err = zlib.zlib_inflate_stream(effective, max_size)
-                if not stream then return nil, err end
+                local serr
+                stream, serr = zlib.zlib_inflate_stream(effective, max_size)
+                if not stream then return nil, serr end
                 local data = pending
                 pending = ""
                 return inflate_and_forward(data)
@@ -293,27 +279,25 @@ function zlib.zlib_inflate_sink(sink, window_bits, max_size)
             pending = ""
             return forward(data)
         end
+        -- End of input. An ltn12 source failure arrives as sink(nil, err).
         finished = true
-        if passthrough then
-            local ret, serr = sink(nil)
+        if err then
+            if stream then stream:close() end
+            local ret, serr = sink(nil, err)
             if not ret then return nil, serr end
-            return 1
+            return nil, err
         end
         if stream then
             local tail, ferr = stream:finish()
             if not tail then return nil, ferr end
-            local ret, serr = forward(tail)
+        elseif not passthrough then
+            -- Fewer than two bytes in total: cannot be gzip, pass through.
+            passthrough = true
+            local ret, serr = forward(pending)
+            pending = ""
             if not ret then return nil, serr end
-            ret, serr = sink(nil)
-            if not ret then return nil, serr end
-            return 1
         end
-        -- Fewer than two bytes in total: cannot be gzip, pass through.
-        passthrough = true
-        local ret, serr = forward(pending)
-        pending = ""
-        if not ret then return nil, serr end
-        ret, serr = sink(nil)
+        local ret, serr = sink(nil)
         if not ret then return nil, serr end
         return 1
     end
