@@ -380,10 +380,6 @@ declare_project(thirdparty/libk2pdfopt DEPENDS leptonica tesseract)
 # libpng
 declare_project(thirdparty/libpng DEPENDS zlib EXCLUDE_FROM_ALL)
 
-# libressl
-# NOTE: `EXCLUDE_FROM_ALL` is not used because `ffi/crypto` needs `libcrypto`.
-declare_project(thirdparty/libressl)
-
 # libunibreak
 declare_project(thirdparty/libunibreak EXCLUDE_FROM_ALL)
 
@@ -434,7 +430,7 @@ declare_project(thirdparty/luajson)
 declare_project(thirdparty/luarocks DEPENDS luajit EXCLUDE_FROM_ALL)
 
 # luasec
-declare_project(thirdparty/luasec DEPENDS luajit luasocket libressl)
+declare_project(thirdparty/luasec DEPENDS luajit luasocket openssl)
 
 # luasocket
 declare_project(thirdparty/luasocket DEPENDS luajit)
@@ -473,6 +469,10 @@ else()
 endif()
 declare_project(thirdparty/openssh ${EXCLUDE_FROM_ALL})
 
+# openssl
+# NOTE: `EXCLUDE_FROM_ALL` is not used because `ffi/crypto` needs `libcrypto`.
+declare_project(thirdparty/openssl)
+
 # popen-noshell
 declare_project(thirdparty/popen-noshell EXCLUDE_FROM_ALL)
 
@@ -480,7 +480,7 @@ declare_project(thirdparty/popen-noshell EXCLUDE_FROM_ALL)
 declare_project(thirdparty/proxy-libintl EXCLUDE_FROM_ALL)
 
 # rsync
-declare_project(thirdparty/rsync EXCLUDE_FROM_ALL DEPENDS libressl xxhash zlib zstd)
+declare_project(thirdparty/rsync EXCLUDE_FROM_ALL DEPENDS openssl xxhash zlib zstd)
 
 # sdcv
 declare_project(thirdparty/sdcv DEPENDS glib zlib)
@@ -543,7 +543,7 @@ declare_project(thirdparty/tree-sitter EXCLUDE_FROM_ALL)
 declare_project(thirdparty/tree-sitter-c EXCLUDE_FROM_ALL)
 
 # turbo
-declare_project(thirdparty/turbo DEPENDS libressl)
+declare_project(thirdparty/turbo DEPENDS openssl)
 
 # utf8proc
 declare_project(thirdparty/utf8proc)
@@ -772,8 +772,8 @@ ffi_target(libjpeg-turbo turbojpeg_h.lua turbojpeg_decl.c ARGS -d libturbojpeg)
 get_relative_path(${STAGING_DIR}/include/k2pdfopt ${BASE_DIR} K2PDFOPT_INC)
 ffi_target(libk2pdfopt koptcontext_h.lua koptcontext_cdecl.c ARGS -d lept -I ${K2PDFOPT_INC})
 
-# libressl
-ffi_target(libressl crypto_h.lua crypto_decl.c ARGS -d libcrypto)
+# openssl
+ffi_target(openssl crypto_h.lua crypto_decl.c ARGS -d libcrypto)
 
 # libwebp
 ffi_target(libwebp libwebp_h.lua libwebp_decl.c ARGS -d libwebp)

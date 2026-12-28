@@ -7,7 +7,7 @@ index fdbd63b..8dda64e 100644
  require "turbo.cdef"
  
 -local lssl = ffi.load(os.getenv("TURBO_LIBSSL") or "ssl")
-+local lssl = ffi.loadlib("ssl", "60")
++local lssl = ffi.loadlib("ssl", "3")
  
  -- Buffers
  local hexstr = buffer()
