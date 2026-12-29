@@ -1,0 +1,32 @@
+diff --git a/3rdparty/plutovg/plutovg-ft-raster.c b/3rdparty/plutovg/plutovg-ft-raster.c
+--- a/3rdparty/plutovg/plutovg-ft-raster.c
++++ b/3rdparty/plutovg/plutovg-ft-raster.c
+@@ -81,6 +81,8 @@ typedef ptrdiff_t  PVG_FT_PtrDist;
+ #include <limits.h>
+ 
+ #define PVG_FT_MINIMUM_POOL_SIZE 8192
++#define PVG_FT_LARGE_OUTLINE_POINTS 2048
++#define PVG_FT_LARGE_POOL_SIZE (1024 * 1024)
+ 
+ #define RAS_ARG   PWorker  worker
+ #define RAS_ARG_  PWorker  worker,
+@@ -1620,7 +1622,18 @@ PVG_FT_END_STMNT
+       TWorker worker;
+       worker.skip_spans = 0;
+       int rendered_spans = 0;
+-      int error = gray_raster_render(&worker, stack, length, params);
++      void* pool = stack;
++      void* large = NULL;
++      const PVG_FT_Outline* outline = (const PVG_FT_Outline*)params->source;
++      if(outline && outline->n_points > PVG_FT_LARGE_OUTLINE_POINTS) {
++          large = malloc(PVG_FT_LARGE_POOL_SIZE);
++          if(large) {
++              pool = large;
++              length = PVG_FT_LARGE_POOL_SIZE;
++          }
++      }
++      int error = gray_raster_render(&worker, pool, length, params);
++      free(large);
+       while(error == ErrRaster_OutOfMemory) {
+           if(worker.skip_spans < 0)
+               rendered_spans += -worker.skip_spans;
