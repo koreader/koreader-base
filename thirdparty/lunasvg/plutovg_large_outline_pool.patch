@@ -18,9 +18,9 @@ diff --git a/3rdparty/plutovg/plutovg-ft-raster.c b/3rdparty/plutovg/plutovg-ft-
 +      void* pool = stack;
 +      void* large = NULL;
 +      const PVG_FT_Outline* outline = (const PVG_FT_Outline*)params->source;
-+      if(outline && outline->n_points > PVG_FT_LARGE_OUTLINE_POINTS) {
++      if (outline && outline->n_points > PVG_FT_LARGE_OUTLINE_POINTS) {
 +          large = malloc(PVG_FT_LARGE_POOL_SIZE);
-+          if(large) {
++          if (large) {
 +              pool = large;
 +              length = PVG_FT_LARGE_POOL_SIZE;
 +          }
