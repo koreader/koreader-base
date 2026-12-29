@@ -1,8 +1,10 @@
 local ffi = require("ffi")
 local BB = require("ffi/blitbuffer")
 local inkview = ffi.load("inkview")
+local C = ffi.C
 
 require("ffi/linux_fb_h")
+require("ffi/posix_h")
 
 local uint8pt_rodata = ffi.typeof("const uint8_t*")
 
@@ -14,6 +16,34 @@ local function _getPhysicalRect(fb, x, y, w, h)
     local bb = fb.full_bb or fb.bb
     x, y, w, h = bb:getBoundedRect(x, y, w, h)
     return bb:getPhysicalRect(x, y, w, h)
+end
+
+-- How long an update is assumed to be in flight, in ms. A generous guess, not a measured value.
+local INFLIGHT_MS = 800
+
+local _ts = ffi.new("struct timespec")
+local function _now()
+    C.clock_gettime(C.CLOCK_MONOTONIC, _ts)
+    return tonumber(_ts.tv_sec) * 1000 + tonumber(_ts.tv_nsec) / 1000000
+end
+
+-- On Rockchip devices (e.g. InkPad One), updates issued close together appear to be shown as their
+-- bounding box, with stale pixels wherever neither of them covered it (koreader/koreader#16468).
+-- So grow each update to also cover those that may still be in flight.
+-- Takes and returns physical coordinates.
+local function _coverInFlight(fb, x, y, w, h)
+    if not fb.merges_updates then
+        return x, y, w, h
+    end
+    local now = _now()
+    local x1, y1 = x + w, y + h
+    local last = fb.inflight
+    if last and now - last.time < INFLIGHT_MS then
+        x, y = math.min(x, last.x0), math.min(y, last.y0)
+        x1, y1 = math.max(x1, last.x1), math.max(y1, last.y1)
+    end
+    fb.inflight = { x0 = x, y0 = y, x1 = x1, y1 = y1, time = now }
+    return x, y, x1 - x, y1 - y
 end
 
 local function _hasColorInPhysicalRect(bb, px, py, pw, ph)
@@ -69,7 +99,7 @@ local function _restoreRawBB(dst_bb, saved_bb)
 end
 
 local function _updatePartial(fb, x, y, w, h, dither)
-    x, y, w, h = _getPhysicalRect(fb, x, y, w, h)
+    x, y, w, h = _coverInFlight(fb, _getPhysicalRect(fb, x, y, w, h))
 
     fb.debug("refresh: inkview partial", x, y, w, h, dither)
 
@@ -98,6 +128,9 @@ end
 local function _updateFull(fb, x, y, w, h, dither)
     fb.debug("refresh: inkview full", x, y, w, h, dither)
 
+    -- This always updates the whole screen, whatever the requested region.
+    _coverInFlight(fb, 0, 0, fb._vinfo.width, fb._vinfo.height)
+
     if fb.device.hasColorScreen() then
         local full_bb = fb.full_bb or fb.bb
         local use_color, rect_has_color = _shouldUseColorRefresh(fb, 0, 0, full_bb.w, full_bb.h)
@@ -119,7 +152,7 @@ local function _updateFull(fb, x, y, w, h, dither)
 end
 
 local function _updateFast(fb, x, y, w, h, dither)
-    x, y, w, h = _getPhysicalRect(fb, x, y, w, h)
+    x, y, w, h = _coverInFlight(fb, _getPhysicalRect(fb, x, y, w, h))
 
     fb.debug("refresh: inkview fast", x, y, w, h, dither)
 
@@ -135,6 +168,15 @@ local function _hasNeonEpdc()
     if not ok then return false end
     pcall(ffi.cdef, "void epdc_neon_0_step(void);")
     return (pcall(function() return hwconfig.epdc_neon_0_step end))
+end
+
+local function _isRockchipEpdc()
+    local ok, hwconfig = pcall(ffi.load, "hwconfig")
+    if not ok then return false end
+    pcall(ffi.cdef, "int device_epdc(void);")
+    local EPDC_ROCKCHIP = 9
+    local has_epdc, epdc = pcall(function() return hwconfig.device_epdc() end)
+    return has_epdc and epdc == EPDC_ROCKCHIP
 end
 
 function framebuffer:init()
@@ -154,6 +196,8 @@ function framebuffer:init()
         jit.off(_updateFast)
         jit.off(_adjustAreaColours)
     end
+
+    self.merges_updates = _isRockchipEpdc()
 
     local pb_fb = inkview.GetTaskFramebuffer(inkview.GetCurrentTask())
 
