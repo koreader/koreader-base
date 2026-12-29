@@ -1,18 +1,13 @@
--- omap3epfb: OMAP3 e-paper framebuffer user-space ABI.
---
--- The declarations below are the omap3epfb-user.h header of the omap3epfb
--- driver (MM Solutions; the Nook Simple Touch kernel ships the same driver).
--- The ABI was confirmed on a Bookeen Cybook Odyssey HD FrontLight (OMAP3611):
--- ioctl(fb0, _IOWR('O', 0x83, struct omap3epfb_update_area)) == 0xc0184f83.
+-- Automatically generated with ffi-cdecl.
 
 require("ffi").cdef[[
 struct omap3epfb_update_area {
-    unsigned int x0;
-    unsigned int y0;
-    unsigned int x1;
-    unsigned int y1;
-    unsigned int wvfid;     // waveform ID, one of the OMAP3EPFB_WVFID_* below
-    unsigned int threshold; // threshold for B&W images; 0 = greyscale (gamma)
+  unsigned x0;
+  unsigned y0;
+  unsigned x1;
+  unsigned y1;
+  unsigned wvfid;
+  unsigned threshold;
 };
 static const unsigned OMAP3EPFB_IO_REQ_AREA_UPDATE = 3222818691;
 static const unsigned OMAP3EPFB_WVFID_GC = 0;
