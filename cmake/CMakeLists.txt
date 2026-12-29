@@ -686,6 +686,7 @@ else()
     set(EXCLUDE_FROM_ALL EXCLUDE_FROM_ALL)
 endif()
 ffi_target(bookeen mxcfb_bookeen_h.lua mxcfb_bookeen_decl.c ${EXCLUDE_FROM_ALL})
+ffi_target(bookeen omap3epfb_h.lua omap3epfb_decl.c ${EXCLUDE_FROM_ALL})
 
 # cervantes
 if(CERVANTES)
