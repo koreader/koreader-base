@@ -63,6 +63,7 @@ function framebuffer:resize()
         self.bb:invert()
     end
 
+    -- NOTE: Always white, as _updateWindow inverts the buffer on copy in night mode.
     self.bb:fill(BB.COLOR_WHITE)
     self:_updateWindow()
 end
