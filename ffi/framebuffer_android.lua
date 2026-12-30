@@ -166,17 +166,19 @@ function framebuffer:refreshFlashPartialImp(x, y, w, h)
     end
 end
 
+-- NOTE: The UI modes may use GLR16 or GL16, which are designed for a *white* background.
+--       In night mode, use the regular partial mode instead, which also means that flashui doesn't flash.
 function framebuffer:refreshUIImp(x, y, w, h)
     self:_updateWindow()
     if has_eink_full_support then
-        self:_updatePartial(partial_ui, delay_ui, x, y, w, h)
+        self:_updatePartial(self.night_mode and partial or partial_ui, delay_ui, x, y, w, h)
     end
 end
 
 function framebuffer:refreshFlashUIImp(x, y, w, h)
     self:_updateWindow()
     if has_eink_full_support then
-        self:_updatePartial(full_ui, delay_ui, x, y, w, h)
+        self:_updatePartial(self.night_mode and partial or full_ui, delay_ui, x, y, w, h)
     end
 end
 
