@@ -74,15 +74,29 @@ local function getToolType(event, index)
     return TOOL_TYPE_MAP[tool] or 0 -- TOOL_TYPE_FINGER
 end
 
+-- Android normalizes pressure to a float (nominally in [0, 1]), scale it to an integer in [1, 4096], like evdev.
+-- NOTE: Never 0, as that means hovering on some evdev devices (c.f., Input.pressure_event in front).
+-- Returns nil for fingers.
+local function getPressure(event, index, history_index)
+    if getToolType(event, index) == 0 then return end
+    local pressure = history_index and android.lib.AMotionEvent_getHistoricalPressure(event, index, history_index)
+                         or android.lib.AMotionEvent_getPressure(event, index)
+    return math.max(1, math.min(4096, math.floor(pressure * 4096 + 0.5)))
+end
+
 local function genTouchDownEvent(event, slot, index)
     local x = android.lib.AMotionEvent_getX(event, index)
     local y = android.lib.AMotionEvent_getY(event, index)
+    local pressure = getPressure(event, index)
     local timev = genInputTimeval(android.lib.AMotionEvent_getEventTime(event))
     genEmuEvent(C.EV_ABS, C.ABS_MT_SLOT, slot, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_TOOL_TYPE, getToolType(event, index), timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_TRACKING_ID, slot, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_X, x, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_Y, y, timev)
+    if pressure then
+        genEmuEvent(C.EV_ABS, C.ABS_MT_PRESSURE, pressure, timev)
+    end
     genEmuEvent(C.EV_SYN, C.SYN_REPORT, 0, timev)
 end
 
@@ -97,10 +111,13 @@ local function genTouchUpEvent(event, slot, index)
     genEmuEvent(C.EV_SYN, C.SYN_REPORT, 0, timev)
 end
 
-local function genTouchMoveEvent(event, timev, slot, index, x, y)
+local function genTouchMoveEvent(event, timev, slot, index, x, y, pressure)
     genEmuEvent(C.EV_ABS, C.ABS_MT_SLOT, slot, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_X, x, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_Y, y, timev)
+    if pressure then
+        genEmuEvent(C.EV_ABS, C.ABS_MT_PRESSURE, pressure, timev)
+    end
 end
 
 local function genTouchMoveFrame(event, timev, pointer_count, history_index)
@@ -112,7 +129,8 @@ local function genTouchMoveFrame(event, timev, pointer_count, history_index)
                           or android.lib.AMotionEvent_getX(event, i)
             local y = history_index and android.lib.AMotionEvent_getHistoricalY(event, i, history_index)
                           or android.lib.AMotionEvent_getY(event, i)
-            genTouchMoveEvent(event, timev, slot, i, x, y)
+            local pressure = getPressure(event, i, history_index)
+            genTouchMoveEvent(event, timev, slot, i, x, y, pressure)
         end
     end
 end
