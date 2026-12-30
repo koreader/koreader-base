@@ -1115,6 +1115,12 @@ function framebuffer:init()
                 self.waveform_color = C.MTK_WAVEFORM_MODE_GCC16
                 self.waveform_color_reagl = C.MTK_WAVEFORM_MODE_GLRC16
             end
+
+            -- The Colorsoft does *NOT* need FULL on GLKW16 updates: it only makes every page turn flash in night mode.
+            -- NOTE: Not tested on other MTK models.
+            if self.device.model == "KindleColorSoft" then
+                self.night_is_reagl = false
+            end
         end
 
         -- Keep our data structures around, and setup constants
