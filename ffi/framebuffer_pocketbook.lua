@@ -18,34 +18,6 @@ local function _getPhysicalRect(fb, x, y, w, h)
     return bb:getPhysicalRect(x, y, w, h)
 end
 
--- How long an update is assumed to be in flight, in ms. A generous guess, not a measured value.
-local INFLIGHT_MS = 800
-
-local _ts = ffi.new("struct timespec")
-local function _now()
-    C.clock_gettime(C.CLOCK_MONOTONIC, _ts)
-    return tonumber(_ts.tv_sec) * 1000 + tonumber(_ts.tv_nsec) / 1000000
-end
-
--- On Rockchip devices (e.g. InkPad One), updates issued close together appear to be shown as their
--- bounding box, with stale pixels wherever neither of them covered it (koreader/koreader#16468).
--- So grow each update to also cover those that may still be in flight.
--- Takes and returns physical coordinates.
-local function _coverInFlight(fb, x, y, w, h)
-    if not fb.merges_updates then
-        return x, y, w, h
-    end
-    local now = _now()
-    local x1, y1 = x + w, y + h
-    local last = fb.inflight
-    if last and now - last.time < INFLIGHT_MS then
-        x, y = math.min(x, last.x0), math.min(y, last.y0)
-        x1, y1 = math.max(x1, last.x1), math.max(y1, last.y1)
-    end
-    fb.inflight = { x0 = x, y0 = y, x1 = x1, y1 = y1, time = now }
-    return x, y, x1 - x, y1 - y
-end
-
 local function _hasColorInPhysicalRect(bb, px, py, pw, ph)
     if not bb or pw <= 0 or ph <= 0 then
         return false
@@ -98,10 +70,27 @@ local function _restoreRawBB(dst_bb, saved_bb)
     saved_bb:free()
 end
 
+-- InkView queues updates for a worker thread, which merges the ones it finds waiting: it copies
+-- each into the EPDC's framebuffer, then sends a single update for their bounding box.
+-- On Rockchip, each copy goes to a different buffer and only the last one is sent, so the rest of
+-- the bounding box shows whatever that buffer held before (koreader/koreader#16468).
+-- So only queue an update once the worker has taken the previous one. That's much shorter than
+-- waiting for the screen to finish it (WaitForUpdateComplete).
+local function _waitForQueuedUpdate(fb)
+    if not fb.merges_updates then return end
+    for _ = 1, 1000 do
+        if inkview.hw_is_update_pending() == 0 then return end
+        C.usleep(1000)
+    end
+    fb.debug("inkview's update queue is still busy after 1s")
+end
+
 local function _updatePartial(fb, x, y, w, h, dither)
-    x, y, w, h = _coverInFlight(fb, _getPhysicalRect(fb, x, y, w, h))
+    x, y, w, h = _getPhysicalRect(fb, x, y, w, h)
 
     fb.debug("refresh: inkview partial", x, y, w, h, dither)
+
+    _waitForQueuedUpdate(fb)
 
     if fb.device.hasColorScreen() then
         local use_color, rect_has_color = _shouldUseColorRefresh(fb, x, y, w, h)
@@ -128,8 +117,7 @@ end
 local function _updateFull(fb, x, y, w, h, dither)
     fb.debug("refresh: inkview full", x, y, w, h, dither)
 
-    -- This always updates the whole screen, whatever the requested region.
-    _coverInFlight(fb, 0, 0, fb._vinfo.width, fb._vinfo.height)
+    _waitForQueuedUpdate(fb)
 
     if fb.device.hasColorScreen() then
         local full_bb = fb.full_bb or fb.bb
@@ -152,9 +140,11 @@ local function _updateFull(fb, x, y, w, h, dither)
 end
 
 local function _updateFast(fb, x, y, w, h, dither)
-    x, y, w, h = _coverInFlight(fb, _getPhysicalRect(fb, x, y, w, h))
+    x, y, w, h = _getPhysicalRect(fb, x, y, w, h)
 
     fb.debug("refresh: inkview fast", x, y, w, h, dither)
+
+    _waitForQueuedUpdate(fb)
 
     inkview.DynamicUpdate(x, y, w, h)
 end
@@ -170,13 +160,14 @@ local function _hasNeonEpdc()
     return (pcall(function() return hwconfig.epdc_neon_0_step end))
 end
 
-local function _isRockchipEpdc()
+local function _mergesUpdates()
     local ok, hwconfig = pcall(ffi.load, "hwconfig")
     if not ok then return false end
-    pcall(ffi.cdef, "int device_epdc(void);")
+    pcall(ffi.cdef, "int device_epdc(void); int hw_is_update_pending(void);")
     local EPDC_ROCKCHIP = 9
     local has_epdc, epdc = pcall(function() return hwconfig.device_epdc() end)
     return has_epdc and epdc == EPDC_ROCKCHIP
+        and (pcall(function() return inkview.hw_is_update_pending end))
 end
 
 function framebuffer:init()
@@ -197,7 +188,7 @@ function framebuffer:init()
         jit.off(_adjustAreaColours)
     end
 
-    self.merges_updates = _isRockchipEpdc()
+    self.merges_updates = _mergesUpdates()
 
     local pb_fb = inkview.GetTaskFramebuffer(inkview.GetCurrentTask())
 
