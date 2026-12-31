@@ -710,12 +710,104 @@ local function refresh_mtk(fb, is_flashing, waveform_mode, x, y, w, h, dither)
 end
 
 -- Enable swipe animations. They will be reset at the next refresh.
-function framebuffer:_MTK_SetSwipeAnimations(enabled)
+-- effect: a key of swipe_effects, defaults to the driver's own sliding animation.
+function framebuffer:_MTK_SetSwipeAnimations(enabled, effect)
     self.swipe_animations = enabled
+    self.swipe_effect = effect
+end
+
+-- Software page turn effects: the region is refreshed one strip at a time.
+local SWIPE_EFFECT_STRIPS = 10
+local SWIPE_EFFECT_DELAY_US = 15 * 1000
+
+-- Split a length in strips aligned to 16 pixels, as a list of { offset, size }.
+local function split_in_strips(length)
+    local strips = {}
+    local prev = 0
+    for i = 1, SWIPE_EFFECT_STRIPS do
+        local pos = i == SWIPE_EFFECT_STRIPS and length or math.floor(length * i / SWIPE_EFFECT_STRIPS / 16) * 16
+        if pos > prev then
+            table.insert(strips, { prev, pos - prev })
+            prev = pos
+        end
+    end
+    return strips
+end
+
+-- These return a list of steps, i.e., lists of strips to refresh together.
+-- From one side to the other
+local function slide_steps(length, forward)
+    local steps = {}
+    for _, strip in ipairs(split_in_strips(length)) do
+        table.insert(steps, forward and 1 or #steps + 1, { strip })
+    end
+    return steps
+end
+
+-- From the center to the edges, or the other way around
+local function curtain_steps(length, forward)
+    local steps = {}
+    local strips = split_in_strips(length)
+    for i = 1, math.ceil(#strips / 2) do
+        local first, last = strips[i], strips[#strips + 1 - i]
+        table.insert(steps, forward and 1 or #steps + 1, first == last and { first } or { first, last })
+    end
+    return steps
+end
+
+local default_swipe_effect = { steps = slide_steps }
+local swipe_effects = {
+    vertical_slide = { steps = slide_steps, vertical = true },
+    curtain = { steps = curtain_steps },
+    vertical_curtain = { steps = curtain_steps, vertical = true },
+}
+
+-- Returns true if the refresh was handled here, false if it's left to the driver.
+function framebuffer:_MTK_RefreshSwipeEffect(x, y, w, h, dither)
+    -- NOTE: The driver only uses the proper waveform mode for its own animation when it is in night mode itself,
+    --       which we never do at 32bpp (c.f., setHWNightmode).
+    local effect = swipe_effects[self.swipe_effect]
+    if not effect then
+        if not self.night_mode or self:getHWNightmode() or self:_isNightREAGL() then
+            return false
+        end
+        effect = default_swipe_effect
+    end
+    self.swipe_animations = false
+    -- Only animate full pages, and not the ones with images.
+    -- The strips must not be FULL updates: those are blocking.
+    if dither or w < self:getWidth() or h < self:getHeight() or (self.night_mode and self:_isNightREAGL()) then
+        return false
+    end
+
+    -- In night mode, mxc_update switches waveform_partial to waveform_night
+    local waveform_mode = self.night_mode and self.waveform_partial or C.MTK_WAVEFORM_MODE_GL16
+    for i, step in ipairs(effect.steps(effect.vertical and h or w, self.swipe_forward)) do
+        if i > 1 then
+            ffiUtil.usleep(SWIPE_EFFECT_DELAY_US)
+        end
+        for j, strip in ipairs(step) do
+            if j > 1 then
+                -- Don't make the strips of a same step wait for each other
+                self.dont_wait_for_marker = self.marker
+            end
+            if effect.vertical then
+                self:mech_refresh(false, waveform_mode, x, y + strip[1], w, strip[2])
+            else
+                self:mech_refresh(false, waveform_mode, x + strip[1], y, strip[2], h)
+            end
+        end
+    end
+    -- Make sure the driver is done reading the framebuffer before we let anyone touch it again.
+    if self.mech_wait_update_mdp then
+        self:mech_wait_update_mdp(self.marker)
+    end
+    return true
 end
 
 -- Set the swipe animation direction. This is sticky
 function framebuffer:_MTK_SetSwipeDirection(left)
+    self.swipe_forward = left
     local swipe_direction = left and C.MTK_SWIPE_LEFT or C.MTK_SWIPE_RIGHT
     -- Account for KOReader rotation not matching the FB rotation with some bit trickery.
     -- Alternatively here is a LUT:
@@ -957,6 +1049,9 @@ end
 
 function framebuffer:refreshPartialImp(x, y, w, h, dither)
     self.debug("refresh: partial", x, y, w, h, dither)
+    if self.swipe_animations and self.mech_refresh == refresh_mtk and self:_MTK_RefreshSwipeEffect(x, y, w, h, dither) then
+        return
+    end
     self:mech_refresh(false, self.waveform_partial, x, y, w, h, dither)
 end
 
