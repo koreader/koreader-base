@@ -60,11 +60,6 @@ end
 -- *hash*, key is a pointer *id* (i.e., its slot number),
 -- value is the pointer's tool type (c.f., getToolType) if it is currently down (e.g., in contact), false if it is up, or nil if inactive.
 local pointers = {}
-local function setPointerDown(slot, tool)
-    if pointers[slot] ~= tool then
-        pointers[slot] = tool
-    end
-end
 
 local TOOL_TYPE_MAP = {
     [android.lib.AMOTION_EVENT_TOOL_TYPE_STYLUS]  = 1, -- TOOL_TYPE_PEN
@@ -164,26 +159,26 @@ local function motionEventHandler(motion_event)
     if flags == C.AMOTION_EVENT_ACTION_DOWN then
         -- Happens on the *first* contact of a gesture (data is always at index 0),
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, 0)
-        setPointerDown(slot, getToolType(motion_event, 0))
+        pointers[slot] = getToolType(motion_event, 0)
         genTouchDownEvent(motion_event, slot, 0)
     elseif flags == C.AMOTION_EVENT_ACTION_POINTER_DOWN then
         local pointer_index = bit.rshift(
                                         bit.band(action, C.AMOTION_EVENT_ACTION_POINTER_INDEX_MASK),
                                         C.AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT)
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, pointer_index)
-        setPointerDown(slot, getToolType(motion_event, pointer_index))
+        pointers[slot] = getToolType(motion_event, pointer_index)
         genTouchDownEvent(motion_event, slot, pointer_index)
     elseif flags == C.AMOTION_EVENT_ACTION_UP then
         -- Happens once the *last* contact of a gesture has been lifted (data is always at index 0)
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, 0)
-        setPointerDown(slot, false)
+        pointers[slot] = false
         genTouchUpEvent(motion_event, slot, 0)
     elseif flags == C.AMOTION_EVENT_ACTION_POINTER_UP then
         local pointer_index = bit.rshift(
                                         bit.band(action, C.AMOTION_EVENT_ACTION_POINTER_INDEX_MASK),
                                         C.AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT)
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, pointer_index)
-        setPointerDown(slot, false)
+        pointers[slot] = false
         genTouchUpEvent(motion_event, slot, pointer_index)
     elseif flags == C.AMOTION_EVENT_ACTION_MOVE then
         -- This effectively gives us the size of the current MotionEvent array...
