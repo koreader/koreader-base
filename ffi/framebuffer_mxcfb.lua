@@ -1116,7 +1116,9 @@ function framebuffer:init()
                 self.waveform_color_reagl = C.MTK_WAVEFORM_MODE_GLRC16
             end
 
-            -- The Colorsoft does *NOT* need FULL on GLKW16 updates: it only makes every page turn flash in night mode.
+            -- Workaround: on the Colorsoft, we never put the driver in night mode (the fb is 32bpp, c.f., setHWNightmode),
+            -- so it replaces the GLKW16 we request with GLR16, and a FULL GLR16 update of an inverted page flashes on every page turn.
+            -- Sending it as PARTIAL avoids the flash, possibly at the cost of more ghosting.
             -- NOTE: Not tested on other MTK models.
             if self.device.model == "KindleColorSoft" then
                 self.night_is_reagl = false
