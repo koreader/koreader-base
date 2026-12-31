@@ -68,7 +68,7 @@ list(APPEND CFG_CMD COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_CURRENT_B
 if(KINDLE OR POCKETBOOK)
     # Some kindles / pocketbooks don't have `libcrypt.so.1`, so link the static version.
     find_compiler_lib_path(LIBCRYPT libcrypt.a)
-    list(APPEND CFG_CMD COMMAND ${ISED} "/^dropbear:/{n$<SEMICOLON>s| -lcrypt | ${LIBCRYPT} |}" Makefile)
+    list(APPEND CFG_CMD COMMAND ${ISED} "/^dropbear:/{n$<SEMICOLON>s| -lcrypt\\>| ${LIBCRYPT}|}" Makefile)
 endif()
 
 set(PROGRAMS dbclient dropbear scp)
