@@ -871,7 +871,21 @@ local function refresh_kobo_mk7(fb, is_flashing, waveform_mode, x, y, w, h, dith
     return mxc_update(fb, C.MXCFB_SEND_UPDATE_V2, fb.update_data, is_flashing, waveform_mode, x, y, w, h, dither)
 end
 
+local function monza_time_ms(ts)
+    C.clock_gettime(C.CLOCK_MONOTONIC, ts)
+    return tonumber(ts.tv_sec) * 1000 + tonumber(ts.tv_nsec) / 1000000
+end
+
 local function refresh_kobo_mtk(fb, is_flashing, waveform_mode, x, y, w, h, dither)
+    -- Rapid UI updates can leave overlapping text on the Libra Colour.
+    -- Only wait during a burst, and skip markers already fenced by mxc_update.
+    local ts = fb.monza_clock
+    if ts and waveform_mode == fb.waveform_ui and fb.monza_last_refresh
+        and fb.marker ~= 0 and fb.marker ~= fb.dont_wait_for_marker
+        and monza_time_ms(ts) - fb.monza_last_refresh < 450 then
+        fb:refreshWaitForLastImp()
+    end
+
     -- Did we request HW dithering?
     if dither and fb.device:canHWDither() then
         fb.update_data.flags = bor(fb.update_data.flags, C.HWTCON_FLAG_USE_DITHERING)
@@ -897,7 +911,11 @@ local function refresh_kobo_mtk(fb, is_flashing, waveform_mode, x, y, w, h, dith
     end
     --]]
 
-    return mxc_update(fb, C.HWTCON_SEND_UPDATE, fb.update_data, is_flashing, waveform_mode, x, y, w, h, dither)
+    local result = mxc_update(fb, C.HWTCON_SEND_UPDATE, fb.update_data, is_flashing, waveform_mode, x, y, w, h, dither)
+    if ts then
+        fb.monza_last_refresh = monza_time_ms(ts)
+    end
+    return result
 end
 
 local function refresh_pocketbook(fb, is_flashing, waveform_mode, x, y, w, h)
@@ -1311,6 +1329,9 @@ function framebuffer:init()
         -- Do the right thing on MTK, which exposes fairly similar APIs.
         if self.device:isMTK() then
             self.mech_refresh = refresh_kobo_mtk
+            if self.device.model == "Kobo_monza" then
+                self.monza_clock = ffi.new("struct timespec")
+            end
             self.mech_wait_update_complete = kobo_mtk_wait_for_update_complete
             self.mech_wait_update_submission = kobo_mtk_wait_for_update_submission
             -- Kobos wait for submission of the *just sent* marker
