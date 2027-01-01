@@ -1,3 +1,4 @@
+local BB = require("ffi/blitbuffer")
 local bit = require("bit")
 local ffi = require("ffi")
 local lfs = require("libs/libkoreader-lfs")
@@ -35,6 +36,8 @@ local framebuffer = {
     mech_refresh = nil,
     -- start with an invalid marker value to avoid doing something stupid on our first update
     marker = 0,
+    -- Global color saturation, c.f., setColorSaturation
+    color_saturation = 1.0,
     -- used to avoid waiting twice on the same marker
     dont_wait_for_marker = nil,
     -- Set by frontend to 3 on Pocketbook Color Lux that refreshes based on bytes (not based on pixel)
@@ -462,6 +465,11 @@ local function mxc_update(fb, ioc_cmd, ioc_data, is_flashing, waveform_mode, x, 
     if fb:_isREAGLWaveFormMode(waveform_mode) or fb:_isKaleidoWaveFormMode(waveform_mode) then
         -- NOTE: REAGL & Kaleido updates (almost) always need to be full.
         ioc_data.update_mode = C.UPDATE_MODE_FULL
+    end
+
+    -- Now that we're done waiting for the previous updates, this is the time to touch the actual framebuffer.
+    if fb._screen_bb then
+        fb:_copyToScreen(x, y, w, h)
     end
 
     -- Recap the actual details of the ioctl, vs. what UIManager asked for...
@@ -954,6 +962,90 @@ local function refresh_bookeen(fb, is_flashing, waveform_mode, x, y, w, h)
 end
 
 --[[ framebuffer API ]]--
+
+-- Same content, without the rotation & inversion flags
+local function getRawView(bb)
+    return BB.new(bb.w, bb.h, bb:getType(), bb.data, bb.stride, bb.pixel_stride)
+end
+
+local function copyFlags(from_bb, to_bb)
+    to_bb:setRotation(from_bb:getRotation())
+    to_bb:setInverse(from_bb:getInverse())
+end
+
+-- From now on, self.bb is a canvas in memory with the original colors, instead of the actual framebuffer.
+function framebuffer:_enableCanvas()
+    if self._screen_bb or self.full_bb or not self.bb:isRGB() then
+        return
+    end
+
+    self._screen_bb = self.bb
+    self._screen_raw = getRawView(self._screen_bb)
+    self.bb = BB.new(self._screen_bb.w, self._screen_bb.h, self._screen_bb:getType())
+    self._canvas_raw = getRawView(self.bb)
+    self._scratch_bb = BB.new(self.bb.w, self.bb.h, self.bb:getType())
+    self._canvas_raw:blitFrom(self._screen_raw)
+    copyFlags(self._screen_bb, self.bb)
+end
+
+function framebuffer:_disableCanvas()
+    if not self._screen_bb then
+        return
+    end
+
+    self._screen_raw:blitFrom(self._canvas_raw)
+    copyFlags(self.bb, self._screen_bb)
+    self.bb:free()
+    self.bb = self._screen_bb
+    self:_dropCanvas()
+end
+
+function framebuffer:_dropCanvas()
+    if self._scratch_bb then
+        self._scratch_bb:free()
+    end
+    self._screen_bb = nil
+    self._screen_raw = nil
+    self._canvas_raw = nil
+    self._scratch_bb = nil
+end
+
+-- NOTE: Coordinates are in the native rotation.
+function framebuffer:_copyToScreen(x, y, w, h)
+    -- Go through an intermediary buffer, so that the original colors are never visible in the framebuffer.
+    self._scratch_bb:blitFrom(self._canvas_raw, x, y, x, y, w, h)
+    if self:isColorEnabled() then
+        self._scratch_bb:viewport(x, y, w, h):adjustSaturation(self.color_saturation)
+    end
+    self._screen_raw:blitFrom(self._scratch_bb, x, y, x, y, w, h)
+end
+
+--- Set the color saturation of everything that's shown on screen.
+-- It's only applied while copying the content to the framebuffer, right before refreshing it:
+-- self.bb keeps the original colors, so it's never applied twice to the same content.
+-- The caller needs to refresh the screen afterwards.
+-- @number saturation 0.0 is grayscale, 1.0 keeps the original colors (and doesn't copy anything), 2.0 is the maximum
+function framebuffer:setColorSaturation(saturation)
+    self.color_saturation = saturation
+    if saturation == 1.0 then
+        self:_disableCanvas()
+    else
+        self:_enableCanvas()
+    end
+end
+
+function framebuffer:reinit()
+    framebuffer.parent.reinit(self)
+    -- We have a new bb, which replaced the canvas.
+    if self.color_saturation ~= 1.0 then
+        self:_enableCanvas()
+    end
+end
+
+function framebuffer:close(reinit)
+    framebuffer.parent.close(self, reinit)
+    self:_dropCanvas()
+end
 
 function framebuffer:refreshPartialImp(x, y, w, h, dither)
     self.debug("refresh: partial", x, y, w, h, dither)
