@@ -72,6 +72,7 @@ local C = ffi.C
 require("ffi/koptcontext_h")
 require("ffi/leptonica_h")
 local Blitbuffer = require("ffi/blitbuffer")
+local PanelDetection = require("ffi/paneldetection")
 local leptonica = ffi.loadlib("leptonica", "6")
 local k2pdfopt = ffi.loadlib("k2pdfopt", "2")
 
@@ -410,54 +411,42 @@ function KOPTContext_mt.__index:findPageBlocks()
     end
 end
 
-function KOPTContext_mt.__index:getPanelFromPage(pos)
+--[[--
+Get the bounding box of the panel at a position of the page, see getAllPanelsFromPage().
+
+@tparam table pos position `{x, y}` in page pixels
+@tparam[opt] table profile what is known of the book the page is from, see getAllPanelsFromPage()
+@treturn table|nil the `{x, y, w, h}` box in page pixels, or nil if there is no panel there
+--]]
+function KOPTContext_mt.__index:getPanelFromPage(pos, profile)
     local function isInRect(x, y, w, h, pos_x, pos_y)
         return x < pos_x and y < pos_y and x + w > pos_x and y + h > pos_y
     end
 
-    if self.src.data then
-        local pixs = bitmap2pix(self.src, 0, 0, self.src.width, self.src.height)
-        local pixg
-        if leptonica.pixGetDepth(pixs) == 32 then
-            pixg = leptonica.pixConvertRGBToGrayFast(pixs)
-        else
-            pixg = leptonica.pixClone(pixs)
+    for _, panel in ipairs(PanelDetection.findPanels(self.src, nil, profile)) do
+        if isInRect(panel.x, panel.y, panel.w, panel.h, pos.x, pos.y) then
+            return panel
         end
-        pixg = _gc_ptr(pixg, pixDestroy)
+    end
+end
 
-        -- leptonica's threshold gets pixels lighter than X, we want to get
-        -- pixels darker than X, to do that we invert the image, threshold it,
-        -- and invert the result back. Math: ~(~img < X) <=> img > X
-        local pix_inverted = _gc_ptr(leptonica.pixInvert(nil, pixg), pixDestroy)
-        local pix_thresholded = _gc_ptr(leptonica.pixThresholdToBinary(pix_inverted, 50), pixDestroy)
-        leptonica.pixInvert(pix_thresholded, pix_thresholded)
+--[[--
+Get the bounding boxes of all the panels of the page.
 
-        -- find connected components (in our case panels)
-        local bb = _gc_ptr(leptonica.pixConnCompBB(pix_thresholded, 8), boxaDestroy)
+A page with a single panel, or without panels framed over most of its content (text, title page,
+illustration), has none: it is shown whole.
 
-        local img_w = leptonica.pixGetWidth(pixs)
-        local img_h = leptonica.pixGetHeight(pixs)
-        local res
-
-        for box in boxaIterBoxes(bb) do
-            local pix_tmp = _gc_ptr(leptonica.pixClipRectangle(pixs, box, nil), pixDestroy)
-            local w = leptonica.pixGetWidth(pix_tmp)
-            local h = leptonica.pixGetHeight(pix_tmp)
-            -- check if it's panel or part of the panel, if it's part of the panel skip
-            if w >= img_w / 8 and h >= img_h / 8 then
-                local box_x, box_y, box_w, box_h = boxGetGeometry(box)
-                if isInRect(box_x, box_y, box_w, box_h, pos.x, pos.y) then
-                    res = {
-                        x = box_x,
-                        y = box_y,
-                        w = box_w,
-                        h = box_h,
-                    }
-                    break -- we found panel, exit the loop and clean up memory
-                end
-            end
-        end
-        return res
+@tparam[opt] table info if given, gets the details of the detection, for debugging
+@tparam[opt] table profile what is known of the book the page is from, every field optional:
+`page_aspect`, the usual width / height of its pages, with which a page about twice as wide for its
+height is taken for a double page (two pages scanned as one image, their seam at the fold no gutter
+where the picture runs across it). See PanelDetection.findPanels().
+@treturn table|nil array of `{x, y, w, h}` boxes in page pixels, unsorted, or nil if no panel was found
+--]]
+function KOPTContext_mt.__index:getAllPanelsFromPage(info, profile)
+    local panels = PanelDetection.findPanels(self.src, info, profile)
+    if #panels > 0 then
+        return panels
     end
 end
 
