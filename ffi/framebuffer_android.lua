@@ -12,7 +12,9 @@ local has_eink_screen, eink_platform = android.isEink()
 local has_eink_full_support = android.isEinkFull()
 
 
-local full, partial, full_ui, partial_ui, fast, delay_page, delay_ui, delay_fast = android.getEinkConstants()
+local full, partial, full_ui, partial_ui, fast, delay_page, delay_ui, delay_fast, full_ui_night, partial_ui_night = android.getEinkConstants()
+full_ui_night = full_ui_night or full_ui
+partial_ui_night = partial_ui_night or partial_ui
 
 local framebuffer = {}
 
@@ -63,7 +65,8 @@ function framebuffer:resize()
         self.bb:invert()
     end
 
-    self.bb:fill(inverse and BB.COLOR_BLACK or BB.COLOR_WHITE)
+    -- NOTE: Always white, as _updateWindow inverts the buffer on copy in night mode.
+    self.bb:fill(BB.COLOR_WHITE)
     self:_updateWindow()
 end
 
@@ -169,14 +172,14 @@ end
 function framebuffer:refreshUIImp(x, y, w, h)
     self:_updateWindow()
     if has_eink_full_support then
-        self:_updatePartial(partial_ui, delay_ui, x, y, w, h)
+        self:_updatePartial(self.night_mode and partial_ui_night or partial_ui, delay_ui, x, y, w, h)
     end
 end
 
 function framebuffer:refreshFlashUIImp(x, y, w, h)
     self:_updateWindow()
     if has_eink_full_support then
-        self:_updatePartial(full_ui, delay_ui, x, y, w, h)
+        self:_updatePartial(self.night_mode and full_ui_night or full_ui, delay_ui, x, y, w, h)
     end
 end
 
