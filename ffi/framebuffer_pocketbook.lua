@@ -1,8 +1,10 @@
 local ffi = require("ffi")
 local BB = require("ffi/blitbuffer")
 local inkview = ffi.load("inkview")
+local C = ffi.C
 
 require("ffi/linux_fb_h")
+require("ffi/posix_h")
 
 local uint8pt_rodata = ffi.typeof("const uint8_t*")
 
@@ -68,10 +70,27 @@ local function _restoreRawBB(dst_bb, saved_bb)
     saved_bb:free()
 end
 
+-- InkView queues updates for a worker thread, which merges the ones it finds waiting: it copies
+-- each into the EPDC's framebuffer, then sends a single update for their bounding box.
+-- On Rockchip, each copy goes to a different buffer and only the last one is sent, so the rest of
+-- the bounding box shows whatever that buffer held before (koreader/koreader#16468).
+-- So only queue an update once the worker has taken the previous one. That's much shorter than
+-- waiting for the screen to finish it (WaitForUpdateComplete).
+local function _waitForQueuedUpdate(fb)
+    if not fb.merges_updates then return end
+    for _ = 1, 1000 do
+        if inkview.hw_is_update_pending() == 0 then return end
+        C.usleep(1000)
+    end
+    fb.debug("inkview's update queue is still busy after 1s")
+end
+
 local function _updatePartial(fb, x, y, w, h, dither)
     x, y, w, h = _getPhysicalRect(fb, x, y, w, h)
 
     fb.debug("refresh: inkview partial", x, y, w, h, dither)
+
+    _waitForQueuedUpdate(fb)
 
     if fb.device.hasColorScreen() then
         local use_color, rect_has_color = _shouldUseColorRefresh(fb, x, y, w, h)
@@ -98,6 +117,8 @@ end
 local function _updateFull(fb, x, y, w, h, dither)
     fb.debug("refresh: inkview full", x, y, w, h, dither)
 
+    _waitForQueuedUpdate(fb)
+
     if fb.device.hasColorScreen() then
         local full_bb = fb.full_bb or fb.bb
         local use_color, rect_has_color = _shouldUseColorRefresh(fb, 0, 0, full_bb.w, full_bb.h)
@@ -123,6 +144,8 @@ local function _updateFast(fb, x, y, w, h, dither)
 
     fb.debug("refresh: inkview fast", x, y, w, h, dither)
 
+    _waitForQueuedUpdate(fb)
+
     inkview.DynamicUpdate(x, y, w, h)
 end
 
@@ -135,6 +158,16 @@ local function _hasNeonEpdc()
     if not ok then return false end
     pcall(ffi.cdef, "void epdc_neon_0_step(void);")
     return (pcall(function() return hwconfig.epdc_neon_0_step end))
+end
+
+local function _mergesUpdates()
+    local ok, hwconfig = pcall(ffi.load, "hwconfig")
+    if not ok then return false end
+    pcall(ffi.cdef, "int device_epdc(void); int hw_is_update_pending(void);")
+    local EPDC_ROCKCHIP = 9
+    local has_epdc, epdc = pcall(function() return hwconfig.device_epdc() end)
+    return has_epdc and epdc == EPDC_ROCKCHIP
+        and (pcall(function() return inkview.hw_is_update_pending end))
 end
 
 function framebuffer:init()
@@ -154,6 +187,8 @@ function framebuffer:init()
         jit.off(_updateFast)
         jit.off(_adjustAreaColours)
     end
+
+    self.merges_updates = _mergesUpdates()
 
     local pb_fb = inkview.GetTaskFramebuffer(inkview.GetCurrentTask())
 
