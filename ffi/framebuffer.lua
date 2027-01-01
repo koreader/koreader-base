@@ -20,6 +20,7 @@ local fb = {
     cur_rotation_mode = nil,
     blitbuffer_rotation_mode = nil,
     night_mode = false,
+    night_needs_sw_invert = false, -- true = the driver's night mode doesn't invert anything by itself
     hw_dithering = false, -- will be setup via setupDithering @ startup by reader.lua
     sw_dithering = false, -- will be setup via setupDithering @ startup by reader.lua
     swipe_animations = false, -- will be toggled at page turn by the frontend
@@ -475,10 +476,12 @@ end
 
 function fb:toggleNightMode()
     self.night_mode = not self.night_mode
-    if self.device:canHWInvert() then
+    local can_hw_invert = self.device:canHWInvert()
+    if can_hw_invert then
         -- If the device supports global inversion via the grayscale flag, do that.
         self:setHWNightmode(self.night_mode)
-    else
+    end
+    if not can_hw_invert or self.night_needs_sw_invert then
         -- Only do SW inversion if the HW can't...
         self.bb:invert()
         if self.viewport then

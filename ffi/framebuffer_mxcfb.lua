@@ -10,6 +10,10 @@ local band = bit.band
 local bor = bit.bor
 local bxor = bit.bxor
 
+-- Values of the grayscale vinfo field for a 32bpp fb on Kindle color panels
+local GRAYSCALE_COLOR = 0x0
+local GRAYSCALE_COLOR_NIGHTMODE = 0x3
+
 local framebuffer = {
     -- pass device object here for proper model detection:
     device = nil,
@@ -32,6 +36,10 @@ local framebuffer = {
     waveform_night = nil,
     waveform_flashnight = nil,
     night_is_reagl = nil,
+    -- Kindle color panels: whether the driver is in its color night mode (c.f., _MTK_SetColorNightmode)
+    color_nightmode = false,
+    -- Kindle color panels: night mode updates that may still be in progress (c.f., _waitForOverlaps)
+    night_updates = nil,
     mech_refresh = nil,
     -- start with an invalid marker value to avoid doing something stupid on our first update
     marker = 0,
@@ -309,6 +317,26 @@ local function stub_mxc_wait_for_update_complete(fb, marker, us)
     return C.usleep(us or 2500)
 end
 
+-- Wait for completion of the updates sent in night mode that overlap this (native) region, and are still in progress.
+function framebuffer:_waitForOverlaps(x, y, w, h)
+    local in_progress = {}
+    for _, upd in ipairs(self.night_updates) do
+        if x < upd.x + upd.w and upd.x < x + w and y < upd.y + upd.h and upd.y < y + h then
+            self.debug("refresh: wait for completion of overlapping marker", upd.marker)
+            if self:mech_wait_update_complete(upd.marker) == -1 then
+                local err = ffi.errno()
+                self.debug("MXCFB_WAIT_FOR_UPDATE_COMPLETE ioctl failed:", ffi.string(C.strerror(err)))
+            end
+            if upd.marker == self.marker then
+                self.dont_wait_for_marker = upd.marker
+            end
+        else
+            table.insert(in_progress, upd)
+        end
+    end
+    self.night_updates = in_progress
+end
+
 --[[ refresh functions ]]--
 
 -- Kindle's MXCFB_SEND_UPDATE == 0x4048462e
@@ -395,6 +423,13 @@ local function mxc_update(fb, ioc_cmd, ioc_data, is_flashing, waveform_mode, x, 
         end
     end
 
+    -- NOTE: When an update overlaps one that's still in progress, the Kindle MTK driver redraws the overlap on its own,
+    --       with AUTO for most waveform modes (c.f., hwtcon_core_create_collision_task).
+    --       In night mode, that usually ends up as GCK16_PARTIAL, i.e., a flash of the changed pixels.
+    if fb.night_mode and fb.night_updates then
+        fb:_waitForOverlaps(x, y, w, h)
+    end
+
     ioc_data.update_mode = is_flashing and C.UPDATE_MODE_FULL or C.UPDATE_MODE_PARTIAL
     ioc_data.waveform_mode = waveform_mode or C.WAVEFORM_MODE_GC16
     ioc_data.update_region.left = x
@@ -434,7 +469,7 @@ local function mxc_update(fb, ioc_cmd, ioc_data, is_flashing, waveform_mode, x, 
     if fb.night_mode then
         -- We're in nightmode!
         -- If the device can do HW inversion safely, and doesn't already handle setting the flag automatically, do that!
-        if fb.device:canHWInvert() and not fb:getHWNightmode() then
+        if fb.device:canHWInvert() and not fb:getHWNightmode() and not fb.night_needs_sw_invert then
             ioc_data.flags = bor(ioc_data.flags, C.EPDC_FLAG_ENABLE_INVERSION)
         end
 
@@ -453,6 +488,10 @@ local function mxc_update(fb, ioc_cmd, ioc_data, is_flashing, waveform_mode, x, 
             elseif waveform_mode == C.WAVEFORM_MODE_GC16 or is_flashing then
                 waveform_mode = fb.waveform_flashnight
                 ioc_data.waveform_mode = waveform_mode
+            elseif fb.color_nightmode and fb:_isUIWaveFormMode(waveform_mode) then
+                -- GL16 isn't loaded when the driver is in night mode
+                waveform_mode = fb.waveform_night
+                ioc_data.waveform_mode = waveform_mode
             end
         end
     end
@@ -470,6 +509,15 @@ local function mxc_update(fb, ioc_cmd, ioc_data, is_flashing, waveform_mode, x, 
     if C.ioctl(fb.fd, ioc_cmd, ioc_data) == -1 then
         local err = ffi.errno()
         fb.debug("MXCFB_SEND_UPDATE ioctl failed:", ffi.string(C.strerror(err)))
+    end
+
+    -- NOTE: No need to keep track of FULL updates, we wait for their completion right below.
+    if fb.night_mode and fb.night_updates and ioc_data.update_mode == C.UPDATE_MODE_PARTIAL then
+        table.insert(fb.night_updates, { marker = marker, x = x, y = y, w = w, h = h })
+        if #fb.night_updates > 32 then
+            -- This one is long done
+            table.remove(fb.night_updates, 1)
+        end
     end
 
     -- NOTE: We want to fence off FULL updates.
@@ -633,6 +681,12 @@ end
 local KINDLE_CFA_UI_MIN_AREA = 0.25
 
 local function refresh_mtk(fb, is_flashing, waveform_mode, x, y, w, h, dither)
+    -- On color panels, the framework may have switched the driver's night mode behind our back,
+    -- and each mode only loads its own waveforms, so make sure it matches ours.
+    if fb.setHWNightmode == fb._MTK_SetColorNightmode then
+        fb:setHWNightmode(fb.night_mode)
+    end
+
     -- On color panels, send large dithered flashui refreshes as full, so that mxc_update promotes them to GCC16,
     -- like dithered full refreshes (e.g., a page of covers in the FM, with "Flash when displaying covers").
     -- NOTE: Non-flashing ui refreshes are left alone: as REAGL, they'd become GLRC16 *full* updates,
@@ -689,7 +743,8 @@ local function refresh_mtk(fb, is_flashing, waveform_mode, x, y, w, h, dither)
         -- Being as one genneraly will only want animations on a larger area, and I am too
         -- lazy to test for direction, disable animations when w or h is less than steps.
         -- Do not animate flashing refreshes: they must clean the panel.
-        if not is_flashing and w >= fb.update_data.swipe_data.steps and h >= fb.update_data.swipe_data.steps then
+        -- The driver doesn't support animations in night mode.
+        if not is_flashing and not fb.color_nightmode and w >= fb.update_data.swipe_data.steps and h >= fb.update_data.swipe_data.steps then
             fb.update_data.flags = bor(fb.update_data.flags, C.MTK_EPDC_FLAG_ENABLE_SWIPE)
         end
         fb.swipe_animations = false
@@ -748,6 +803,30 @@ function framebuffer:_MTK_ToggleFastMode(toggle)
         local err = ffi.errno()
         self.debug("MXCFB_SET_UPDATE_FLAGS_MTK ioctl failed:", ffi.string(C.strerror(err)))
     end
+end
+
+-- setHWNightmode for the 32bpp fb of color panels.
+-- NOTE: Unlike GRAYSCALE_8BIT_INVERTED, GRAYSCALE_COLOR_NIGHTMODE doesn't invert anything: the driver expects content
+--       that's already dark, and complains about EPDC_FLAG_ENABLE_INVERSION on color content, hence night_needs_sw_invert.
+function framebuffer:_MTK_SetColorNightmode(toggle)
+    local vinfo = self._vinfo
+    local grayscale = toggle and GRAYSCALE_COLOR_NIGHTMODE or GRAYSCALE_COLOR
+    local ret = C.ioctl(self.fd, C.FBIOGET_VSCREENINFO, vinfo)
+    if ret == 0 and vinfo.grayscale ~= grayscale then
+        -- NOTE: The driver waits for every pending update to complete before switching.
+        vinfo.grayscale = grayscale
+        ret = C.ioctl(self.fd, C.FBIOPUT_VSCREENINFO, vinfo)
+    end
+    if ret ~= 0 then
+        -- Not fatal: when in day mode, the driver replaces the night waveform modes with their day versions.
+        local err = ffi.errno()
+        self.debug("Failed to set the grayscale flag to", grayscale, ffi.string(C.strerror(err)))
+    end
+    self.color_nightmode = toggle and ret == 0 or false
+end
+
+function framebuffer:_MTK_GetColorNightmode()
+    return self.color_nightmode
 end
 
 local function refresh_kobo(fb, is_flashing, waveform_mode, x, y, w, h)
@@ -1081,8 +1160,7 @@ function framebuffer:init()
             --       so anything antialiased ends up as GC16_PARTIAL, i.e., a flash of every changed pixel.
             --       (The B&W day_mode_wf_mode_table has GL16 in the row where the color table has GC16.)
             --       Request the non-flashing GL16 explicitly instead. flashui keeps using AUTO.
-            -- NOTE: GL16 (like DU) isn't loaded when the driver itself is in night mode
-            --       (GRAYSCALE_8BIT_INVERTED/GRAYSCALE_COLOR_NIGHTMODE), which we never switch it to at 32bpp.
+            -- NOTE: GL16 isn't loaded when the driver itself is in night mode, so mxc_update uses waveform_night there.
             if self.device:hasColorScreen() then
                 self.waveform_ui = C.MTK_WAVEFORM_MODE_GL16
             end
@@ -1116,11 +1194,17 @@ function framebuffer:init()
                 self.waveform_color_reagl = C.MTK_WAVEFORM_MODE_GLRC16
             end
 
-            -- Workaround: on the Colorsoft, we never put the driver in night mode (the fb is 32bpp, c.f., setHWNightmode),
-            -- so it replaces the GLKW16 we request with GLR16, and a FULL GLR16 update of an inverted page flashes on every page turn.
-            -- Sending it as PARTIAL avoids the flash, possibly at the cost of more ghosting.
-            -- NOTE: Not tested on other MTK models.
-            if self.device.model == "KindleColorSoft" then
+            -- On color panels, the fb is 32bpp, which the generic setHWNightmode doesn't handle.
+            -- NOTE: Left in day mode, the driver replaces every night waveform mode we request with its day version.
+            if self.device:hasColorScreen() and self.device:canModifyFBInfo() and self.fb_bpp == 32 then
+                self.setHWNightmode = self._MTK_SetColorNightmode
+                self.getHWNightmode = self._MTK_GetColorNightmode
+                -- The frontend restores this on exit
+                self.color_nightmode = self._vinfo.grayscale == GRAYSCALE_COLOR_NIGHTMODE
+                self.night_needs_sw_invert = true
+                self.night_updates = {}
+                -- Send page turns as PARTIAL, so that the unchanged background is left alone,
+                -- at the cost of more ghosting between full refreshes.
                 self.night_is_reagl = false
             end
         end
