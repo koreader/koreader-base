@@ -16,6 +16,8 @@ local input = {
     fakeTapInput = function() end,
     -- Tell front that we're a custom imp with no concept of paths/fd
     is_ffi = true,
+    -- Value of ABS_MT_PRESSURE at full pressure (there's no evdev device to query for it)
+    pressure_max = 4095,
 }
 
 local inputQueue = {}
@@ -56,13 +58,8 @@ end
 
 -- Keep track of all the active pointers in the current gesture.
 -- *hash*, key is a pointer *id* (i.e., its slot number),
--- value is a boolean, denoting whether the pointer is currently down (e.g., in contact) (true), up (false) or inactive (nil).
+-- value is the pointer's tool type (c.f., getToolType) if it is currently down (e.g., in contact), false if it is up, or nil if inactive.
 local pointers = {}
-local function setPointerDown(slot, down)
-    if pointers[slot] ~= down then
-        pointers[slot] = down
-    end
-end
 
 local TOOL_TYPE_MAP = {
     [android.lib.AMOTION_EVENT_TOOL_TYPE_STYLUS]  = 1, -- TOOL_TYPE_PEN
@@ -74,15 +71,28 @@ local function getToolType(event, index)
     return TOOL_TYPE_MAP[tool] or 0 -- TOOL_TYPE_FINGER
 end
 
+-- Android normalizes pressure to a float (nominally in [0, 1]), scale it to an integer in [1, pressure_max], like evdev.
+-- NOTE: Never 0, as that means hovering on some evdev devices (c.f., Input.pressure_event in front).
+local function getPressure(event, index, history_index)
+    local pressure = history_index and android.lib.AMotionEvent_getHistoricalPressure(event, index, history_index)
+                         or android.lib.AMotionEvent_getPressure(event, index)
+    return math.max(1, math.min(input.pressure_max, math.floor(pressure * input.pressure_max + 0.5)))
+end
+
 local function genTouchDownEvent(event, slot, index)
     local x = android.lib.AMotionEvent_getX(event, index)
     local y = android.lib.AMotionEvent_getY(event, index)
+    local tool = pointers[slot]
+    local pressure = tool ~= 0 and getPressure(event, index)
     local timev = genInputTimeval(android.lib.AMotionEvent_getEventTime(event))
     genEmuEvent(C.EV_ABS, C.ABS_MT_SLOT, slot, timev)
-    genEmuEvent(C.EV_ABS, C.ABS_MT_TOOL_TYPE, getToolType(event, index), timev)
+    genEmuEvent(C.EV_ABS, C.ABS_MT_TOOL_TYPE, tool, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_TRACKING_ID, slot, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_X, x, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_Y, y, timev)
+    if pressure then
+        genEmuEvent(C.EV_ABS, C.ABS_MT_PRESSURE, pressure, timev)
+    end
     genEmuEvent(C.EV_SYN, C.SYN_REPORT, 0, timev)
 end
 
@@ -97,22 +107,27 @@ local function genTouchUpEvent(event, slot, index)
     genEmuEvent(C.EV_SYN, C.SYN_REPORT, 0, timev)
 end
 
-local function genTouchMoveEvent(event, timev, slot, index, x, y)
+local function genTouchMoveEvent(event, timev, slot, index, x, y, pressure)
     genEmuEvent(C.EV_ABS, C.ABS_MT_SLOT, slot, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_X, x, timev)
     genEmuEvent(C.EV_ABS, C.ABS_MT_POSITION_Y, y, timev)
+    if pressure then
+        genEmuEvent(C.EV_ABS, C.ABS_MT_PRESSURE, pressure, timev)
+    end
 end
 
 local function genTouchMoveFrame(event, timev, pointer_count, history_index)
     for i = 0, pointer_count - 1 do
         local slot = android.lib.AMotionEvent_getPointerId(event, i)
-        if pointers[slot] then
+        local tool = pointers[slot]
+        if tool then
             -- NOTE: May return a float for events w/ subpixel precision.
             local x = history_index and android.lib.AMotionEvent_getHistoricalX(event, i, history_index)
                           or android.lib.AMotionEvent_getX(event, i)
             local y = history_index and android.lib.AMotionEvent_getHistoricalY(event, i, history_index)
                           or android.lib.AMotionEvent_getY(event, i)
-            genTouchMoveEvent(event, timev, slot, i, x, y)
+            local pressure = tool ~= 0 and getPressure(event, i, history_index)
+            genTouchMoveEvent(event, timev, slot, i, x, y, pressure)
         end
     end
 end
@@ -144,26 +159,26 @@ local function motionEventHandler(motion_event)
     if flags == C.AMOTION_EVENT_ACTION_DOWN then
         -- Happens on the *first* contact of a gesture (data is always at index 0),
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, 0)
-        setPointerDown(slot, true)
+        pointers[slot] = getToolType(motion_event, 0)
         genTouchDownEvent(motion_event, slot, 0)
     elseif flags == C.AMOTION_EVENT_ACTION_POINTER_DOWN then
         local pointer_index = bit.rshift(
                                         bit.band(action, C.AMOTION_EVENT_ACTION_POINTER_INDEX_MASK),
                                         C.AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT)
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, pointer_index)
-        setPointerDown(slot, true)
+        pointers[slot] = getToolType(motion_event, pointer_index)
         genTouchDownEvent(motion_event, slot, pointer_index)
     elseif flags == C.AMOTION_EVENT_ACTION_UP then
         -- Happens once the *last* contact of a gesture has been lifted (data is always at index 0)
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, 0)
-        setPointerDown(slot, false)
+        pointers[slot] = false
         genTouchUpEvent(motion_event, slot, 0)
     elseif flags == C.AMOTION_EVENT_ACTION_POINTER_UP then
         local pointer_index = bit.rshift(
                                         bit.band(action, C.AMOTION_EVENT_ACTION_POINTER_INDEX_MASK),
                                         C.AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT)
         local slot = android.lib.AMotionEvent_getPointerId(motion_event, pointer_index)
-        setPointerDown(slot, false)
+        pointers[slot] = false
         genTouchUpEvent(motion_event, slot, pointer_index)
     elseif flags == C.AMOTION_EVENT_ACTION_MOVE then
         -- This effectively gives us the size of the current MotionEvent array...
