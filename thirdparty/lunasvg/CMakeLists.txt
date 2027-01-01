@@ -3,6 +3,7 @@ list(APPEND PATCH_FILES
     extended.patch
     pkgconfig.patch
     plutovg_avoid_crash.patch
+    plutovg_large_outline_pool.patch
 )
 
 list(APPEND CMAKE_ARGS
