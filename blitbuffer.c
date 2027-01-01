@@ -924,6 +924,9 @@ void BB_saturate_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, 
                     const uint8_t r = ColorRGB16_GetR(dstptr->v);
                     const uint8_t g = ColorRGB16_GetG(dstptr->v);
                     const uint8_t b = ColorRGB16_GetB(dstptr->v);
+                    if (r == g && g == b) {
+                        continue;
+                    }
                     const uint8_t gray = (uint8_t) RGB_To_A(r, g, b);
                     const uint8_t sr = saturate_channel(r, gray, saturation);
                     const uint8_t sg = saturate_channel(g, gray, saturation);
@@ -937,6 +940,9 @@ void BB_saturate_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, 
                 for (unsigned int i = x; i < x + w; i++) {
                     ColorRGB24 * restrict dstptr;
                     BB_GET_PIXEL(bb, bb_rotation, ColorRGB24, i, j, &dstptr);
+                    if (dstptr->r == dstptr->g && dstptr->g == dstptr->b) {
+                        continue;
+                    }
                     const uint8_t gray = (uint8_t) RGB_To_A(dstptr->r, dstptr->g, dstptr->b);
                     dstptr->r = saturate_channel(dstptr->r, gray, saturation);
                     dstptr->g = saturate_channel(dstptr->g, gray, saturation);
@@ -949,6 +955,9 @@ void BB_saturate_rect(BlitBuffer * restrict bb, unsigned int x, unsigned int y, 
                 for (unsigned int i = x; i < x + w; i++) {
                     ColorRGB32 * restrict dstptr;
                     BB_GET_PIXEL(bb, bb_rotation, ColorRGB32, i, j, &dstptr);
+                    if (dstptr->r == dstptr->g && dstptr->g == dstptr->b) {
+                        continue;
+                    }
                     const uint8_t gray = (uint8_t) RGB_To_A(dstptr->r, dstptr->g, dstptr->b);
                     dstptr->r = saturate_channel(dstptr->r, gray, saturation);
                     dstptr->g = saturate_channel(dstptr->g, gray, saturation);
