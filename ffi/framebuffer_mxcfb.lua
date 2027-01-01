@@ -24,6 +24,8 @@ local framebuffer = {
     waveform_fast = nil,
     waveform_ui = nil,
     waveform_partial = nil,
+    -- Replaces waveform_partial in day mode for content that isn't dithered, if set (only used on MTK Kindles).
+    waveform_daypartial = nil,
     waveform_flashui = nil,
     waveform_full = nil,
     waveform_color = nil,
@@ -643,6 +645,14 @@ local function refresh_mtk(fb, is_flashing, waveform_mode, x, y, w, h, dither)
         waveform_mode = fb.waveform_full
     end
 
+    -- REAGL updates have to be FULL, and we wait for the completion of those, so each page turn blocks until it's done.
+    -- Avoid that in day mode: a non-flashing PARTIAL update takes as long on the panel, but we can move on right away.
+    local is_daypartial = fb.waveform_daypartial and not fb.night_mode and not dither and not is_flashing
+                          and fb:_isPartialWaveFormMode(waveform_mode)
+    if is_daypartial then
+        waveform_mode = fb.waveform_daypartial
+    end
+
     -- Actually unused by the driver...
     if waveform_mode == C.MTK_WAVEFORM_MODE_GLR16 or waveform_mode == C.MTK_WAVEFORM_MODE_GLD16 then
         -- If we're requesting MTK_WAVEFORM_MODE_GLR16, it's REAGL all around!
@@ -699,10 +709,17 @@ local function refresh_mtk(fb, is_flashing, waveform_mode, x, y, w, h, dither)
 
     -- Highlights are reverted right after being refreshed (c.f., UIManager:yieldToEPDC),
     -- so make sure the driver is done reading the framebuffer before we let anyone touch it again.
-    if fb.mech_wait_update_mdp and (waveform_mode == fb.waveform_fast or waveform_mode == fb.waveform_a2) then
+    -- Same thing for page turns we don't wait for the completion of, so that two pages don't get mixed.
+    if fb.mech_wait_update_mdp and (waveform_mode == fb.waveform_fast or waveform_mode == fb.waveform_a2 or is_daypartial) then
         if fb:mech_wait_update_mdp(fb.marker) == -1 then
             local err = ffi.errno()
             fb.debug("MXCFB_WAIT_FOR_MDP_COMPLETION ioctl failed:", ffi.string(C.strerror(err)))
+        end
+    elseif is_daypartial and fb.mech_wait_update_submission then
+        -- On B&W panels, waiting for submission is enough.
+        if fb:mech_wait_update_submission(fb.marker) == -1 then
+            local err = ffi.errno()
+            fb.debug("MXCFB_WAIT_FOR_UPDATE_SUBMISSION ioctl failed:", ffi.string(C.strerror(err)))
         end
     end
 
@@ -1088,6 +1105,7 @@ function framebuffer:init()
             end
             self.waveform_reagl = C.MTK_WAVEFORM_MODE_GLR16
             self.waveform_partial = self.waveform_reagl
+            self.waveform_daypartial = C.MTK_WAVEFORM_MODE_GL16
             -- NOTE: We switch to nightmode globally, via the grayscale vinfo fb flag,
             --       as the driver uses that to make a few nightmode-specific decisions:
             --         * Proper pattern color for the halftone grid
