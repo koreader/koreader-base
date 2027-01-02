@@ -133,10 +133,6 @@ void BB_dither_blit_to(const BlitBuffer * restrict source, BlitBuffer * restrict
                 unsigned int offs_x, unsigned int offs_y, unsigned int w, unsigned int h);
 void BB_add_blit_from(BlitBuffer * restrict dest, const BlitBuffer * restrict source, unsigned int dest_x, unsigned int dest_y,
                       unsigned int offs_x, unsigned int offs_y, unsigned int w, unsigned int h, uint8_t alpha);
-void BB_alpha_blit_from(BlitBuffer * restrict dest, const BlitBuffer * restrict source, unsigned int dest_x, unsigned int dest_y,
-                        unsigned int offs_x, unsigned int offs_y, unsigned int w, unsigned int h);
-void BB_dither_alpha_blit_from(BlitBuffer * restrict dest, const BlitBuffer * restrict source, unsigned int dest_x, unsigned int dest_y,
-                        unsigned int offs_x, unsigned int offs_y, unsigned int w, unsigned int h);
 void BB_pmulalpha_blit_from(BlitBuffer * restrict dest, const BlitBuffer * restrict source, unsigned int dest_x, unsigned int dest_y,
                         unsigned int offs_x, unsigned int offs_y, unsigned int w, unsigned int h);
 void BB_dither_pmulalpha_blit_from(BlitBuffer * restrict dest, const BlitBuffer * restrict source, unsigned int dest_x, unsigned int dest_y,
@@ -312,14 +308,6 @@ function ColorRGB32_mt.__index:blend(color, coverage)
     local g = div255(self:getG() * ainv + color:getG() * alpha)
     local b = div255(self:getB() * ainv + color:getB() * alpha)
     self:set(ColorRGB32(r, g, b, self:getAlpha()))
-end
--- And the BB8 version of the same that dithers the result...
-function Color8_mt.__index:ditherblend(x, y, color)
-    local alpha = color:getAlpha()
-    -- simplified: we expect a 8bit grayscale "color" as parameter
-    local value = div255(self.a * bxor(alpha, 0xFF) + color:getR() * alpha)
-    value = dither_o8x8(x, y, value)
-    self:set(Color8(value))
 end
 -- Alpha blending with a premultiplied input (i.e., color OVER self, w/ color being premultiplied)
 function Color4L_mt.__index:pmulblend(color)
@@ -965,22 +953,6 @@ function BBRGB16_mt.__index:setPixelBlend(x, y, color)
 end
 BBRGB24_mt.__index.setPixelBlend = BBRGB16_mt.__index.setPixelBlend
 BBRGB32_mt.__index.setPixelBlend = BBRGB16_mt.__index.setPixelBlend
--- Straight alpha blending + dithering (dithering applied on BB8 only)
-function BB8_mt.__index:setPixelDitherBlend(x, y, color, na, o_x, o_y)
-    -- fast path:
-    local alpha = color:getAlpha()
-    if alpha == 0 then
-        return
-    elseif alpha == 0xFF then
-        return self:setPixelDither(x, y, color, na, o_x, o_y)
-    end
-    -- The blend method for these types of target BB assumes a grayscale input
-    local px, py = self:getPhysicalCoordinates(x, y)
-    local c = color:getColor8A()
-    if self:getInverse() == 1 then c = c:invert() end
-    self:getPixelP(px, py)[0]:ditherblend(o_x, o_y, c)
-end
-BB_mt.__index.setPixelDitherBlend = BB_mt.__index.setPixelBlend
 -- Premultiplied alpha blending
 function BB_mt.__index:setPixelPmulBlend(x, y, color)
     -- fast path:
@@ -1438,28 +1410,6 @@ function BB8A_mt.__index:blitToRGB24(dest, dest_x, dest_y, offs_x, offs_y, width
             end
             o_y = o_y + 1
         end
-    elseif setter == dest.setPixelBlend then
-        local o_y = offs_y
-        for y = dest_y, dest_y+height-1 do
-            local srcp = ffi.cast(P_Color8A, ffi.cast(uint8pt_rodata, self.data) + self.stride*o_y) + offs_x
-            local dstp = ffi.cast(P_ColorRGB24, ffi.cast(uint8pt, dest.data) + dest.stride*y) + dest_x
-            for i = 0, width-1 do
-                local c = srcp[i]
-                local alpha = c.alpha
-                if alpha == 0xFF then
-                    dstp[i].r = c.a
-                    dstp[i].g = c.a
-                    dstp[i].b = c.a
-                elseif alpha ~= 0 then
-                    local ainv = bxor(alpha, 0xFF)
-                    local sa = c.a * alpha
-                    dstp[i].r = div255(dstp[i].r * ainv + sa)
-                    dstp[i].g = div255(dstp[i].g * ainv + sa)
-                    dstp[i].b = div255(dstp[i].b * ainv + sa)
-                end
-            end
-            o_y = o_y + 1
-        end
     else
         return self:blitDefault(dest, dest_x, dest_y, offs_x, offs_y, width, height, setter, set_param)
     end
@@ -1509,27 +1459,6 @@ function BBRGB32_mt.__index:blitToRGB24(dest, dest_x, dest_y, offs_x, offs_y, wi
                 dstp[i].r = c.r
                 dstp[i].g = c.g
                 dstp[i].b = c.b
-            end
-            o_y = o_y + 1
-        end
-    elseif setter == dest.setPixelBlend then
-        local o_y = offs_y
-        for y = dest_y, dest_y+height-1 do
-            local srcp = ffi.cast(P_ColorRGB32, ffi.cast(uint8pt_rodata, self.data) + self.stride*o_y) + offs_x
-            local dstp = ffi.cast(P_ColorRGB24, ffi.cast(uint8pt, dest.data) + dest.stride*y) + dest_x
-            for i = 0, width-1 do
-                local c = srcp[i]
-                local alpha = c.alpha
-                if alpha == 0xFF then
-                    dstp[i].r = c.r
-                    dstp[i].g = c.g
-                    dstp[i].b = c.b
-                elseif alpha ~= 0 then
-                    local ainv = bxor(alpha, 0xFF)
-                    dstp[i].r = div255(dstp[i].r * ainv + c.r * alpha)
-                    dstp[i].g = div255(dstp[i].g * ainv + c.g * alpha)
-                    dstp[i].b = div255(dstp[i].b * ainv + c.b * alpha)
-                end
             end
             o_y = o_y + 1
         end
@@ -1606,34 +1535,6 @@ function BB_mt.__index:addblitFrom(source, dest_x, dest_y, offs_x, offs_y, width
 end
 
 -- alpha-pane aware blitting
--- straight alpha
-function BB_mt.__index:alphablitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height)
-    if self:canUseCbbTogether(source) then
-        width, height = width or source:getWidth(), height or source:getHeight()
-        width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
-        height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
-        if width <= 0 or height <= 0 then return end
-        cblitbuffer.BB_alpha_blit_from(ffi.cast(P_BlitBuffer, self),
-            ffi.cast(P_BlitBuffer_ROData, source),
-            dest_x, dest_y, offs_x, offs_y, width, height)
-    else
-        self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelBlend)
-    end
-end
--- straight alpha w/ dithering (dithering only if target is BB8)
-function BB_mt.__index:ditheralphablitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height)
-    if self:canUseCbbTogether(source) then
-        width, height = width or source:getWidth(), height or source:getHeight()
-        width, dest_x, offs_x = BB.checkBounds(width, dest_x or 0, offs_x or 0, self:getWidth(), source:getWidth())
-        height, dest_y, offs_y = BB.checkBounds(height, dest_y or 0, offs_y or 0, self:getHeight(), source:getHeight())
-        if width <= 0 or height <= 0 then return end
-        cblitbuffer.BB_dither_alpha_blit_from(ffi.cast(P_BlitBuffer, self),
-            ffi.cast(P_BlitBuffer_ROData, source),
-            dest_x, dest_y, offs_x, offs_y, width, height)
-    else
-        self:blitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height, self.setPixelDitherBlend)
-    end
-end
 -- premultiplied alpha
 function BB_mt.__index:pmulalphablitFrom(source, dest_x, dest_y, offs_x, offs_y, width, height)
     if self:canUseCbbTogether(source) then

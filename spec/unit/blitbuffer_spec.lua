@@ -972,7 +972,7 @@ describe("Blitbuffer unit tests", function()
     describe("C blitter on BBRGB24", function()
         -- A patterned buffer whose alpha bytes are clear, opaque and semi-transparent in turn
         -- (pmul: its colors scaled by alpha, as in a premultiplied image)
-        local function source(bbtype, rotation, pmul)
+        local function source(bbtype, rotation)
             local bb = patterned(bbtype, rotation, 0)
             if bbtype == Blitbuffer.TYPE_BB8A or bbtype == Blitbuffer.TYPE_BBRGB32 then
                 local bpp = bbtype == Blitbuffer.TYPE_BB8A and 2 or 4
@@ -982,10 +982,8 @@ describe("Blitbuffer unit tests", function()
                         local px = ffi.cast("uint8_t *", bb.data) + y * tonumber(bb.stride) + x * bpp
                         local a = alphas[(x + y) % 4 + 1]
                         px[bpp - 1] = a
-                        if pmul then
-                            for i = 0, bpp - 2 do
-                                px[i] = math.floor(px[i] * a / 255)
-                            end
+                        for i = 0, bpp - 2 do
+                            px[i] = math.floor(px[i] * a / 255)
                         end
                     end
                 end
@@ -1016,19 +1014,17 @@ describe("Blitbuffer unit tests", function()
                 Blitbuffer.TYPE_BBRGB32,
             }
             local rects = { whole = {}, part = { 3, 2, 1, 2, 20, 11 } }
-            for _, method in ipairs({ "alphablitFrom", "pmulalphablitFrom" }) do
-                for _, bbtype in ipairs(types) do
-                    for src_rotation = 0, 3 do
-                        local src = source(bbtype, src_rotation, method == "pmulalphablitFrom")
-                        for rotation = 0, 3 do
-                            for name, rect in pairs(rects) do
-                                sameAsLua(rotation, function(bb) bb[method](bb, src, unpack(rect)) end,
-                                    string.format("%s, source type %d, rotation %d, source rotation %d, %s",
-                                        method, bbtype, rotation, src_rotation, name))
-                            end
+            for _, bbtype in ipairs(types) do
+                for src_rotation = 0, 3 do
+                    local src = source(bbtype, src_rotation)
+                    for rotation = 0, 3 do
+                        for name, rect in pairs(rects) do
+                            sameAsLua(rotation, function(bb) bb:pmulalphablitFrom(src, unpack(rect)) end,
+                                string.format("source type %d, rotation %d, source rotation %d, %s",
+                                    bbtype, rotation, src_rotation, name))
                         end
-                        src:free()
                     end
+                    src:free()
                 end
             end
         end)
