@@ -264,7 +264,6 @@ declare_project(
     libwebp
     lunasvg
     md4c
-    nanosvg
     srell
     utf8proc
     xxhash
@@ -453,9 +452,6 @@ declare_project(thirdparty/minizip EXCLUDE_FROM_ALL)
 
 # mupdf
 declare_project(thirdparty/mupdf DEPENDS freetype2 harfbuzz libarchive libjpeg-turbo libwebp minizip zlib)
-
-# nanosvg
-declare_project(thirdparty/nanosvg)
 
 # openlipclua
 if(KINDLE)

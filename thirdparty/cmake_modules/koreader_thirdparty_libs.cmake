@@ -211,9 +211,6 @@ if(MONOLIBTIC)
     declare_dependency(openlipclua::libopenlipclua SHARED lipc STATIC openlipclua)
 endif()
 
-# nanosvg
-declare_dependency(nanosvg::nanosvg LIBRARIES m)
-
 # popen-noshell
 declare_dependency(popen-noshell::popen-noshell STATIC popen_noshell)
 

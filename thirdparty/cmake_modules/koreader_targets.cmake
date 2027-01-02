@@ -137,11 +137,11 @@ function(setup_koreader_input)
     endforeach()
 endfunction()
 
-# koreader-nnsvg
+# koreader-lunasvg
 declare_koreader_target(
-    koreader-nnsvg TYPE monolibtic
-    DEPENDS luajit::luajit nanosvg::nanosvg
-    SOURCES nnsvg.c
+    koreader-lunasvg TYPE monolibtic
+    DEPENDS luajit::luajit lunasvg::lunasvg
+    SOURCES lunasvg.cpp
     SUFFIX .so
     VISIBILITY hidden
 )
